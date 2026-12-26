@@ -1,0 +1,7 @@
+:root{--sl-color-accent-high:#a2c4ff;--sl-color-accent:#245dea}
+:root[data-theme=light]{--sl-color-accent-high:#184bc1}
+.hero{padding-block:2rem!important}
+.topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
+.topics a{margin:0!important;padding:18px 12px;border:1px solid var(--sl-color-hairline);border-radius:12px;font-weight:650;text-decoration:none;color:var(--sl-color-white)}
+.topics a:hover{border-color:var(--sl-color-accent)}
+.topics span{display:block;color:var(--sl-color-gray-2);font-size:13px;margin-top:.6rem}
