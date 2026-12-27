@@ -4,8 +4,8 @@ title: 文章归档
 
 ## LLM Inference
 
+- 2026-12-28　[SGLang Radix Cache 源码解析：Full KV 页与 Mamba 状态](/llm-inference/sglang/radix/)
 - 2026-12-27　[SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制](/llm-inference/sglang/kda-replayssm/)
-- 2026-12-25　[从前缀复用理解 SGLang RadixAttention](/llm-inference/sglang/radix/)
 - 2026-12-23　[DeepInfer 的环形状态缓存](/llm-inference/deepinfer/cache/)
 
 ## Kernel Optimization
@@ -35,4 +35,3 @@ title: 文章归档
 ## Others
 
 - 2026-12-19　[读系统论文时的三个问题](/others/papers/notes/)
-

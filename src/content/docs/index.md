@@ -27,6 +27,7 @@ hero:
 
 ## 最近更新
 
+- 2026-12-28　[SGLang Radix Cache 源码解析：Full KV 页与 Mamba 状态](/llm-inference/sglang/radix/)
 - 2026-12-27　[Triton 算子地图与 Ascend 迁移参考](/kernel-optimization/triton/repositories/)
 - 2026-12-27　[SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制](/llm-inference/sglang/kda-replayssm/)
 - 2026-12-27　[Ascend 950 上的 MegaMoE：通算融合算子实现调研](/ascend-npu/classic-operators/megamoe/)
@@ -36,7 +37,6 @@ hero:
 - 2026-12-26　[Triton Ascend 入门：架构设计、GPU 与 NPU 对比及调优](/kernel-optimization/triton/ascend/)
 - 2026-12-26　[TileLang 目标架构：GPU 与 Ascend NPU](/kernel-optimization/tilelang/design/)
 - 2026-12-26　[TileLang 在 Ascend 950 上的 UB 流水设计](/kernel-optimization/tilelang/ub/)
-- 2026-12-25　[从前缀复用理解 SGLang RadixAttention](/llm-inference/sglang/radix/)
 - 2026-12-24　[Cube 与 Vector 如何重叠执行？](/ascend-npu/architecture/cube/)
 - 2026-12-23　[DeepInfer 的环形状态缓存](/llm-inference/deepinfer/cache/)
 - 2026-12-22　[Matmul + RMSNorm 的分核选择](/kernel-optimization/cce/rms/)
