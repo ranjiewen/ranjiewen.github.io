@@ -20,13 +20,21 @@ hero:
 <div class="topics">
 <a href="/archives/#llm-inference">LLM Inference<span>SGLang · DeepInfer</span></a>
 <a href="/archives/#kernel-optimization">Kernel Optimization<span>TileLang · CCE · Triton · Ascend C</span></a>
-<a href="/archives/#ascend-npu">Ascend NPU<span>硬件架构 · HCCL</span></a>
+<a href="/archives/#ascend-npu">Ascend NPU<span>硬件架构 · HCCL · 经典算子</span></a>
 <a href="/archives/#engineering">Engineering<span>Benchmark</span></a>
 <a href="/archives/#others">Others<span>论文阅读</span></a>
 </div>
 
 ## 最近更新
 
+- 2026-12-27　[Triton 算子地图与 Ascend 迁移参考](/kernel-optimization/triton/repositories/)
+- 2026-12-27　[SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制](/llm-inference/sglang/kda-replayssm/)
+- 2026-12-27　[Ascend 950 上的 MegaMoE：通算融合算子实现调研](/ascend-npu/classic-operators/megamoe/)
+- 2026-12-27　[基于昇腾的高性能 TileLang 算子开发指南](/kernel-optimization/tilelang/guide/)
+- 2026-12-27　[Ascend C 编程入门：从向量加法到算子开发](/kernel-optimization/ascend-c/guide/)
+- 2026-12-27　[CCE 算子开发指南：从单核验证到接入 sgl-kernel-npu](/kernel-optimization/cce/guide/)
+- 2026-12-26　[Triton Ascend 入门：架构设计、GPU 与 NPU 对比及调优](/kernel-optimization/triton/ascend/)
+- 2026-12-26　[TileLang 目标架构：GPU 与 Ascend NPU](/kernel-optimization/tilelang/design/)
 - 2026-12-26　[TileLang 在 Ascend 950 上的 UB 流水设计](/kernel-optimization/tilelang/ub/)
 - 2026-12-25　[从前缀复用理解 SGLang RadixAttention](/llm-inference/sglang/radix/)
 - 2026-12-24　[Cube 与 Vector 如何重叠执行？](/ascend-npu/architecture/cube/)

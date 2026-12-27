@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="477" viewBox="0 0 488 477" role="img" aria-labelledby="title desc" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="title">KDA 投机验证与提交</title><desc id="desc">验证 8 步，接受前 3 步。SSM 重放下标 0 至 2 得到 S3，卷积复制下标 2 得到 C3。</desc>
+<defs><marker id="end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647c99"/></marker></defs>
+<rect width="488" height="477" rx="16" fill="#f5f8fc"/>
+<rect x="16" y="15" width="42" height="30" rx="7" fill="#e6efff" stroke="#90b2ed"/>
+<text x="37" y="36" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="600">03</text>
+<text x="71" y="37" text-anchor="start" fill="#213a55" font-size="20" font-weight="600">KDA 投机验证与提交</text>
+<rect x="16" y="60" width="456" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="244" y="86" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">从 S₀ 验证 8 步，保留检查点</text>
+<text x="244" y="111" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">记录每步的 rawk、rawv、g、β 和卷积窗口</text>
+<path d="M244 126v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="152" width="456" height="44" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="244" y="181" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">采样接受前 3 步（含 bonus）</text>
+<rect x="16" y="210" width="50" height="40" rx="6" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="41" y="237" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">0</text>
+<rect x="74" y="210" width="50" height="40" rx="6" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="99" y="237" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">1</text>
+<rect x="132" y="210" width="50" height="40" rx="6" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="157" y="237" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">2</text>
+<rect x="190" y="210" width="50" height="40" rx="6" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="215" y="237" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">3</text>
+<rect x="248" y="210" width="50" height="40" rx="6" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="273" y="237" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">4</text>
+<rect x="306" y="210" width="50" height="40" rx="6" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="331" y="237" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">5</text>
+<rect x="364" y="210" width="50" height="40" rx="6" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="389" y="237" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">6</text>
+<rect x="422" y="210" width="50" height="40" rx="6" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="447" y="237" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">7</text>
+<text x="99" y="274" text-anchor="middle" fill="#075e53" font-size="16" font-weight="600">接受 0～2</text>
+<text x="331" y="274" text-anchor="middle" fill="#213a55" font-size="16" font-weight="600">丢弃 3～7</text>
+<path d="M244 283v14H125v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M244 283v14H363v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="313" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="125" y="339" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">SSM · 顺序重放</text>
+<text x="125" y="364" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">S₀ → S₁ → S₂ → S₃</text>
+<rect x="254" y="313" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="363" y="339" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">卷积 · 复制窗口</text>
+<text x="363" y="364" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">取最后接受的下标 2</text>
+<path d="M125 379v14H244" fill="none" stroke="#647c99" stroke-width="1.8"/>
+<path d="M363 379v14H244" fill="none" stroke="#647c99" stroke-width="1.8"/>
+<path d="M244 393v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="409" width="456" height="44" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="244" y="438" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">下一轮从 S₃ 和 C₃ 开始</text>
+</svg>

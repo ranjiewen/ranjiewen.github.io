@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="475" viewBox="0 0 488 475" role="img" aria-labelledby="title desc" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="title">单步解码如何重建状态</title><desc id="desc">将衰减后的检查点与历史增量合并，计算当前输出，窗口未满追加向量，满时写回完整状态。</desc>
+<defs><marker id="end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647c99"/></marker></defs>
+<rect width="488" height="475" rx="16" fill="#f5f8fc"/>
+<rect x="16" y="15" width="42" height="30" rx="7" fill="#e6efff" stroke="#90b2ed"/>
+<text x="37" y="36" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="600">02</text>
+<text x="71" y="37" text-anchor="start" fill="#213a55" font-size="20" font-weight="600">单步解码如何重建状态</text>
+<rect x="16" y="60" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="125" y="86" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">读取检查点 S₀</text>
+<text x="125" y="111" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">按 K 通道累计衰减</text>
+<rect x="254" y="60" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="363" y="86" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">读取历史 d、k、g</text>
+<text x="363" y="111" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">按后续衰减修正各步 k</text>
+<path d="M125 126v14H244" fill="none" stroke="#647c99" stroke-width="1.8"/>
+<path d="M363 126v14H244" fill="none" stroke="#647c99" stroke-width="1.8"/>
+<path d="M244 140v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="156" width="456" height="66" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="244" y="182" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">重建当前 token 之前的状态</text>
+<text x="244" y="207" text-anchor="middle" fill="#213a55" font-size="16" font-weight="400">衰减后的 S₀ + 各步修正向量与键的外积之和</text>
+<path d="M244 222v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="248" width="456" height="44" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="244" y="277" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">计算当前修正向量 d 和输出</text>
+<path d="M244 292v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="318" width="456" height="44" rx="10" fill="#fff1d9" stroke="#ecbc68"/>
+<text x="244" y="347" text-anchor="middle" fill="#8b4c09" font-size="18" font-weight="600">当前步是否填满窗口？</text>
+<path d="M244 362v14H125v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M244 362v14H363v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="392" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="125" y="418" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">否 · 追加 d、k、g</text>
+<text x="125" y="443" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">保留 S₀，游标加 1</text>
+<rect x="254" y="392" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="363" y="418" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">是 · 写回完整状态</text>
+<text x="363" y="443" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">合并当前更新，游标归零</text>
+</svg>

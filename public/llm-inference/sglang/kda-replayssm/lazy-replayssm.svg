@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="775" viewBox="0 0 488 775" role="img" aria-labelledby="title desc" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="title">GDN · Lazy ReplaySSM</title><desc id="desc">GDN 通用 FP32 路径从检查点和历史计算输出，采样后仅保留接受前缀。若历史长度加两倍最大验证长度超过容量则合并，否则保留历史进入下一轮。</desc>
+<defs><marker id="end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647c99"/></marker></defs>
+<rect width="488" height="775" rx="16" fill="#f5f8fc"/>
+<rect x="16" y="15" width="42" height="30" rx="7" fill="#e6efff" stroke="#90b2ed"/>
+<text x="37" y="36" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="600">04</text>
+<text x="71" y="37" text-anchor="start" fill="#213a55" font-size="20" font-weight="600">GDN · Lazy ReplaySSM</text>
+<rect x="16" y="60" width="456" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="244" y="86" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">读取完整检查点和已接受的历史</text>
+<text x="244" y="111" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">从 cache_base 起读取 write_pos 条记录</text>
+<path d="M244 126v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="152" width="456" height="66" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="244" y="178" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">Verify · 生成候选输出</text>
+<text x="244" y="203" text-anchor="middle" fill="#213a55" font-size="16" font-weight="400">把候选更新写入环形缓存，暂不改写检查点</text>
+<path d="M244 218v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="244" width="456" height="66" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="244" y="270" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">采样确定接受长度 a（含 bonus）</text>
+<text x="244" y="295" text-anchor="middle" fill="#213a55" font-size="16" font-weight="400">只提交前 a 步，拒绝部分留给下一轮覆盖</text>
+<path d="M244 310v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="336" width="456" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="244" y="362" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">推进历史长度 h = write_pos + a</text>
+<text x="244" y="387" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">卷积窗口恢复到最后接受的位置</text>
+<path d="M244 402v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="428" width="456" height="66" rx="10" fill="#fff1d9" stroke="#ecbc68"/>
+<text x="244" y="454" text-anchor="middle" fill="#8b4c09" font-size="18" font-weight="600">h + 2 × D &gt; L ？</text>
+<text x="244" y="479" text-anchor="middle" fill="#8b4c09" font-size="16" font-weight="400">D 为最大验证步数，L 为环形缓存容量</text>
+<path d="M244 494v14H125v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M244 494v14H363v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="524" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="125" y="550" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">否 · 延迟合并</text>
+<text x="125" y="575" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">保留检查点和 h 条历史</text>
+<rect x="254" y="524" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="363" y="550" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">是 · 立即合并</text>
+<text x="363" y="575" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">将 h 条历史折入检查点</text>
+<path d="M125 590v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M363 590v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="616" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="125" y="642" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">write_pos = h</text>
+<text x="125" y="667" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">历史起点保持不变</text>
+<rect x="254" y="616" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="363" y="642" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">write_pos = 0</text>
+<text x="363" y="667" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">起点向前移动 h 个槽</text>
+<path d="M125 682v14H244" fill="none" stroke="#647c99" stroke-width="1.8"/>
+<path d="M363 682v14H244" fill="none" stroke="#647c99" stroke-width="1.8"/>
+<path d="M244 696v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="712" width="456" height="44" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="244" y="741" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">下一轮验证从最新逻辑状态继续</text>
+</svg>
