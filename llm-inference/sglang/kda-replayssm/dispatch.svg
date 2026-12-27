@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="453" viewBox="0 0 488 453" role="img" aria-labelledby="title desc" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="title">KDA 如何选择执行路径</title><desc id="desc">Decode 按缓冲条件分流，Extend 区分预填充和目标验证，验证时按缓存选择重放或快照。</desc>
+<defs><marker id="end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647c99"/></marker></defs>
+<rect width="488" height="453" rx="16" fill="#f5f8fc"/>
+<rect x="16" y="15" width="42" height="30" rx="7" fill="#e6efff" stroke="#90b2ed"/>
+<text x="37" y="36" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="600">01</text>
+<text x="71" y="37" text-anchor="start" fill="#213a55" font-size="20" font-weight="600">KDA 如何选择执行路径</text>
+<rect x="16" y="60" width="456" height="44" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="244" y="89" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">KDAAttnBackend</text>
+<path d="M244 104v14H125v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M244 104v14H363v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="134" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="125" y="160" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">Decode</text>
+<text x="125" y="185" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">forward_decode</text>
+<rect x="254" y="134" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="363" y="160" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">Extend</text>
+<text x="363" y="185" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">forward_extend</text>
+<path d="M125 200v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M363 200v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="226" width="218" height="44" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="125" y="255" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">满足缓冲条件？</text>
+<rect x="254" y="226" width="218" height="44" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="363" y="255" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">目标验证？</text>
+<path d="M125 270v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M363 270v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="296" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="125" y="322" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">是 · 缓冲解码</text>
+<text x="125" y="347" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">否 · 普通递推</text>
+<rect x="254" y="296" width="218" height="66" rx="10" fill="#fff1d9" stroke="#ecbc68"/>
+<text x="363" y="322" text-anchor="middle" fill="#8b4c09" font-size="18" font-weight="600">是 · 进入 Verify</text>
+<text x="363" y="347" text-anchor="middle" fill="#8b4c09" font-size="16" font-weight="400">否 · Prefill 保存状态</text>
+<path d="M363 362v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="388" width="456" height="44" rx="10" fill="#fff1d9" stroke="#ecbc68"/>
+<text x="244" y="417" text-anchor="middle" fill="#8b4c09" font-size="18" font-weight="600">Verify 有 rawv 缓冲则重放，否则保留逐步快照</text>
+</svg>

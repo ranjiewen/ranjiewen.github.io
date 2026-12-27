@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="481" viewBox="0 0 488 481" role="img" aria-labelledby="title desc" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="title">Ascend KDA 延迟重放方案（建议）</title><desc id="desc">采样后保留接受前缀，回滚卷积。下轮验证或导出之前重放旧记录，写回已接受的状态，再使用新窗口。</desc>
+<defs><marker id="end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647c99"/></marker></defs>
+<rect width="488" height="481" rx="16" fill="#f5f8fc"/>
+<rect x="16" y="15" width="42" height="30" rx="7" fill="#e6efff" stroke="#90b2ed"/>
+<text x="37" y="36" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="600">06</text>
+<text x="71" y="37" text-anchor="start" fill="#213a55" font-size="20" font-weight="600">Ascend KDA 延迟重放方案（建议）</text>
+<rect x="16" y="60" width="456" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="244" y="86" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">本轮采样结束，接受 3 步</text>
+<text x="244" y="111" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">保留旧窗口与接受长度，卷积回滚到 C₃</text>
+<path d="M244 126v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="152" width="456" height="44" rx="10" fill="#fff1d9" stroke="#ecbc68"/>
+<text x="244" y="181" text-anchor="middle" fill="#8b4c09" font-size="18" font-weight="600">下一次访问状态</text>
+<path d="M244 196v14H125v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M244 196v14H363v14" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="226" width="218" height="66" rx="10" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="125" y="252" text-anchor="middle" fill="#213a55" font-size="18" font-weight="600">导出或复制</text>
+<text x="125" y="277" text-anchor="middle" fill="#213a55" font-size="16" font-weight="400">先重放并写回 S₃</text>
+<rect x="254" y="226" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="363" y="252" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">继续推理</text>
+<text x="363" y="277" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">读取 S₀，检查待重放长度</text>
+<path d="M125 292v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M363 292v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="318" width="218" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="125" y="344" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">交付完整状态</text>
+<text x="125" y="369" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">读取方看到 S₃</text>
+<rect x="254" y="318" width="218" height="66" rx="10" fill="#e6efff" stroke="#90b2ed"/>
+<text x="363" y="344" text-anchor="middle" fill="#194c9e" font-size="18" font-weight="600">有记录则重放</text>
+<text x="363" y="369" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="400">无记录则沿用检查点</text>
+<path d="M363 384v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="410" width="456" height="44" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="244" y="439" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">推理分支：保存已接受状态，再验证新候选</text>
+</svg>

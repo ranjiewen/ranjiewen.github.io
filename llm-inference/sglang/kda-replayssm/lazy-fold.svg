@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="488" height="457" viewBox="0 0 488 457" role="img" aria-labelledby="title desc" font-family="system-ui, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="title">GDN 延迟合并的四轮变化</title><desc id="desc">窗口长度 16，每轮最多验证 4 步。累计接受 3、6、8 步时保留 S0，第 9 步触发合并并写回 S9。</desc>
+<defs><marker id="end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647c99"/></marker></defs>
+<rect width="488" height="457" rx="16" fill="#f5f8fc"/>
+<rect x="16" y="15" width="42" height="30" rx="7" fill="#e6efff" stroke="#90b2ed"/>
+<text x="37" y="36" text-anchor="middle" fill="#194c9e" font-size="16" font-weight="600">05</text>
+<text x="71" y="37" text-anchor="start" fill="#213a55" font-size="20" font-weight="600">GDN 延迟合并的四轮变化</text>
+<rect x="16" y="60" width="456" height="66" rx="10" fill="#fff1d9" stroke="#ecbc68"/>
+<text x="244" y="86" text-anchor="middle" fill="#8b4c09" font-size="18" font-weight="600">合并条件：历史长度 h + 2 × 4 &gt; 16</text>
+<text x="244" y="111" text-anchor="middle" fill="#8b4c09" font-size="16" font-weight="400">每轮最多验证 4 步，环形缓存共 16 个槽</text>
+<text x="16" y="159" text-anchor="start" fill="#213a55" font-size="16" font-weight="600">第 1 轮  +3</text>
+<text x="470" y="159" text-anchor="end" fill="#194c9e" font-size="17" font-weight="600">h = 3</text>
+<rect x="16.0" y="168" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="44.7" y="168" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="73.4" y="168" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="102.1" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="130.8" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="159.5" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="188.2" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="216.9" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="245.6" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="274.3" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="303.0" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="331.7" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="360.4" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="389.09999999999997" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="417.8" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="446.5" y="168" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="16" y="217" text-anchor="start" fill="#213a55" font-size="16" font-weight="600">第 2 轮  +3</text>
+<text x="470" y="217" text-anchor="end" fill="#194c9e" font-size="17" font-weight="600">h = 6</text>
+<rect x="16.0" y="226" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="44.7" y="226" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="73.4" y="226" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="102.1" y="226" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="130.8" y="226" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="159.5" y="226" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="188.2" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="216.9" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="245.6" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="274.3" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="303.0" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="331.7" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="360.4" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="389.09999999999997" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="417.8" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="446.5" y="226" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="16" y="275" text-anchor="start" fill="#213a55" font-size="16" font-weight="600">第 3 轮  +2</text>
+<text x="470" y="275" text-anchor="end" fill="#194c9e" font-size="17" font-weight="600">h = 8</text>
+<rect x="16.0" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="44.7" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="73.4" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="102.1" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="130.8" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="159.5" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="188.2" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="216.9" y="284" width="25" height="19" rx="4" fill="#e6efff" stroke="#90b2ed"/>
+<rect x="245.6" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="274.3" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="303.0" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="331.7" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="360.4" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="389.09999999999997" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="417.8" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="446.5" y="284" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<text x="16" y="333" text-anchor="start" fill="#213a55" font-size="16" font-weight="600">第 4 轮  +1</text>
+<text x="470" y="333" text-anchor="end" fill="#8b4c09" font-size="17" font-weight="600">h = 9</text>
+<rect x="16.0" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="44.7" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="73.4" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="102.1" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="130.8" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="159.5" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="188.2" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="216.9" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="245.6" y="342" width="25" height="19" rx="4" fill="#fff1d9" stroke="#ecbc68"/>
+<rect x="274.3" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="303.0" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="331.7" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="360.4" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="389.09999999999997" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="417.8" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<rect x="446.5" y="342" width="25" height="19" rx="4" fill="#ffffff" stroke="#c4d1e1"/>
+<path d="M244 361v24" fill="none" stroke="#647c99" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="16" y="387" width="456" height="66" rx="10" fill="#dcf6ee" stroke="#77cdb9"/>
+<text x="244" y="413" text-anchor="middle" fill="#075e53" font-size="18" font-weight="600">第 4 轮提交：S₀ → S₉，历史清零</text>
+<text x="244" y="438" text-anchor="middle" fill="#075e53" font-size="16" font-weight="400">前三轮保留 S₀，合并后从槽位 9 继续写入</text>
+</svg>

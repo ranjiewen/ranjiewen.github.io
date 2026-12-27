@@ -1,0 +1,426 @@
+<!DOCTYPE html><html lang="zh-CN" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制 | Ranjiewen</title><link rel="canonical" href="https://ranjiewen.github.io/llm-inference/sglang/kda-replayssm/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制"/><meta property="og:type" content="article"/><meta property="og:url" content="https://ranjiewen.github.io/llm-inference/sglang/kda-replayssm/"/><meta property="og:locale" content="zh-CN"/><meta property="og:site_name" content="Ranjiewen"/><meta name="twitter:card" content="summary_large_image"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/common.fEyCuzI5.css"><script type="module" src="/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>跳转到内容</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Ranjiewen</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;搜索&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="搜索" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>搜索</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="搜索" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>取消</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.DHozVTZK.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="主要" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>菜单</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="032l8cg" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/archives/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>文章归档</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>LLM Inference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>deepinfer</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/cache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepInfer · DeepInfer 的环形状态缓存</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>sglang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/kda-replayssm/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>KDA 与 Lazy ReplaySSM</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/radix/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SGLang · 从前缀复用理解 SGLang RadixAttention</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Kernel Optimization</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>ascend-c</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ascend C 编程入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/double/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ascend C · Ascend C 双缓冲的收益边界</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>cce</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CCE 算子开发指南</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/rms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CCE · Matmul + RMSNorm 的分核选择</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>tilelang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/design/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>TileLang 目标架构</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>TileLang 算子开发指南</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/ub/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>TileLang · TileLang 在 Ascend 950 上的 UB 流水设计</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>triton</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Triton Ascend 入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/repositories/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Triton 算子地图与 Ascend 迁移</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/mask/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Triton · Triton 尾块的掩码与归约</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Ascend NPU</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>硬件架构</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/cube/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>硬件架构 · Cube 与 Vector 如何重叠执行？</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>HCCL</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/hccl/comm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>HCCL · 如何测量通信掩盖率</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>经典算子</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/classic-operators/megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MegaMoE · 通算融合算子</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Engineering</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="12"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>benchmark</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="13"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/engineering/benchmark/bench/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Benchmark · 把首次编译移出稳态测量</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Others</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="14"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>papers</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="15"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/others/papers/notes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>论文阅读 · 读系统论文时的三个问题</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/about/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>关于我</span></a></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>本页内容<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-两条执行路径" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. 两条执行路径</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-为什么可以重放" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 为什么可以重放</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-单步解码如何减少写回" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. 单步解码如何减少写回</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#31-接口与布局" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.1 接口与布局</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#32-状态重建与写回" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.2 状态重建与写回</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-投机验证如何提交状态" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. 投机验证如何提交状态</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#41-verify-阶段" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.1 Verify 阶段</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#42-commit-阶段" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.2 Commit 阶段</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#43-接入时必须保持的约束" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.3 接入时必须保持的约束</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#44-sglang-的-lazy-replayssm何时合并完整状态" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.4 SGLang 的 Lazy ReplaySSM：何时合并完整状态</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#45-为什么窗口没满就触发合并" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.5 为什么窗口没满就触发合并</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-kda-投机验证的临时显存估算" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. KDA 投机验证的临时显存估算</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-ascend-npu-适配建议" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. Ascend NPU 适配建议</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#61-懒加载方案在下一轮-kda-状态更新时重放" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.1 懒加载方案：在下一轮 KDA 状态更新时重放</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">本页内容</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-两条执行路径" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. 两条执行路径</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-为什么可以重放" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 为什么可以重放</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-单步解码如何减少写回" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. 单步解码如何减少写回</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#31-接口与布局" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.1 接口与布局</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#32-状态重建与写回" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.2 状态重建与写回</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-投机验证如何提交状态" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. 投机验证如何提交状态</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#41-verify-阶段" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.1 Verify 阶段</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#42-commit-阶段" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.2 Commit 阶段</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#43-接入时必须保持的约束" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.3 接入时必须保持的约束</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#44-sglang-的-lazy-replayssm何时合并完整状态" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.4 SGLang 的 Lazy ReplaySSM：何时合并完整状态</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#45-为什么窗口没满就触发合并" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>4.5 为什么窗口没满就触发合并</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-kda-投机验证的临时显存估算" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. KDA 投机验证的临时显存估算</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-ascend-npu-适配建议" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. Ascend NPU 适配建议</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#61-懒加载方案在下一轮-kda-状态更新时重放" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.1 懒加载方案：在下一轮 KDA 状态更新时重放</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="zh-CN" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>2026-12-27 · SGLang · 线性注意力与投机解码</p>
+<p><strong>ReplaySSM 延迟了哪一步？</strong> KDA 单步解码可以延后写回完整状态。KDA 投机验证等接受长度确定后，在当轮提交时重放。GDN 的 Lazy ReplaySSM 还能让已接受的更新跨轮保留在环形缓存里。第 4 节对比两种提交时机，第 6 节讨论 Ascend KDA 的适配方案。</p>
+<p>分析基于 SGLang 提交 <code dir="auto">28835ce90</code>，入口为 <a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/linear/kda_backend.py#L474">KDAAttnBackend</a>。原文来自本地 <code dir="auto">sgl-kernel-npu/docs/KDA-ReplaySSM.md</code>。下文链接定位到该分支可公开访问的基线 <code dir="auto">ca30f0632</code>，第 4.4～4.5 节补充 GDN 延迟合并机制。</p>
+<p>Kimi Delta Attention（KDA）用 <code dir="auto">temporal</code> 保存递推状态。每个 token 对状态的更新可以用一组向量表示。ReplaySSM 利用这一点，在单步解码时减少完整矩阵的写回，在投机验证时省去每个候选 token 的完整状态快照。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="1-两条执行路径">1. 两条执行路径</h2><a class="sl-anchor-link" href="#1-两条执行路径"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “1. 两条执行路径”</span></a></div>
+<p><a href="/llm-inference/sglang/kda-replayssm/dispatch.svg"><img src="/llm-inference/sglang/kda-replayssm/dispatch.svg" alt="Decode 按缓冲条件分流，Extend 区分预填充和目标验证，验证时按缓存选择重放或快照。"></a></p>
+<p>点击任意流程图可打开原图。</p>
+<table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>单步解码 Decode</th>
+<th>投机验证 Spec Verify</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>启用开关</td>
+<td><code dir="auto">--enable-linear-replayssm</code></td>
+<td><code dir="auto">--enable-linear-replayssm-spec</code></td>
+</tr>
+<tr>
+<td>主要目标</td>
+<td>减少 HBM 写带宽</td>
+<td>降低验证阶段临时显存占用</td>
+</tr>
+<tr>
+<td>缓存内容</td>
+<td>修正向量 d、归一化后的 k、对数衰减 g</td>
+<td>rawk、rawv、g、β</td>
+</tr>
+<tr>
+<td>完整状态写回</td>
+<td>每 L 步一次</td>
+<td>每轮接受长度确定后</td>
+</tr>
+<tr>
+<td>额外计算</td>
+<td>每步从检查点和增量重建状态</td>
+<td>提交时重放接受前缀</td>
+</tr>
+<tr>
+<td>轮次之间的状态</td>
+<td>完整检查点可能落后于逻辑状态</td>
+<td>提交后 temporal 就是最新状态</td>
+</tr>
+</tbody>
+</table>
+<p>两个开关默认关闭且互斥。<code dir="auto">--linear-replayssm-cache-len</code> 指定窗口容量 L，默认值为 16。参见<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/arg_groups/fields/exec_.py#L691">参数定义</a>和<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/arg_groups/attention_hook.py#L414">配置检查</a>。</p>
+<table>
+<thead>
+<tr>
+<th>入口</th>
+<th>条件</th>
+<th>状态处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">forward_decode</code></td>
+<td>缓冲解码条件满足</td>
+<td>从检查点和历史向量计算输出</td>
+</tr>
+<tr>
+<td><code dir="auto">forward_decode</code></td>
+<td>其他情况</td>
+<td>普通递推，直接更新状态</td>
+</tr>
+<tr>
+<td><code dir="auto">forward_extend</code></td>
+<td>普通 Prefill</td>
+<td>计算并保存状态</td>
+</tr>
+<tr>
+<td><code dir="auto">_forward_target_verify</code></td>
+<td>分配了 <code dir="auto">replayssm_rawv</code></td>
+<td>记录递推输入，提交时重放</td>
+</tr>
+<tr>
+<td><code dir="auto">_forward_target_verify</code></td>
+<td>未分配</td>
+<td>保存逐步快照，提交时选取</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="2-为什么可以重放">2. 为什么可以重放</h2><a class="sl-anchor-link" href="#2-为什么可以重放"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2. 为什么可以重放”</span></a></div>
+<p>以下按单个 V 头说明。持久状态 S 的物理形状为 <code dir="auto">[V, K]</code>。KDA 为每个 K 通道计算独立的衰减量 g，β 是每个 V 头的标量。忽略批次和分块细节后，每步递推等价于以下伪代码。</p>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.w36nc.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="python"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">k </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> rawk </span><span style="--0:#C792EA;--1:#8844AE">/</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#B2CCD6;--1:#096E72">sqrt</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#C5E478;--1:#3B61B0">sum</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#82AAFF;--1:#3B61B0">rawk </span><span style="--0:#C792EA;--1:#8844AE">*</span><span style="--0:#82AAFF;--1:#3B61B0"> rawk</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#C792EA;--1:#8844AE">+</span><span style="--0:#82AAFF;--1:#3B61B0"> </span><span style="--0:#F78C6C;--1:#AA0982">1e-6</span><span style="--0:#D6DEEB;--1:#403F53">)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">q </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#B2CCD6;--1:#096E72">l2norm</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#82AAFF;--1:#3B61B0">q</span><span style="--0:#D6DEEB;--1:#403F53">) </span><span style="--0:#C792EA;--1:#8844AE">*</span><span style="--0:#D6DEEB;--1:#403F53"> scale</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">decayed </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> state </span><span style="--0:#C792EA;--1:#8844AE">*</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#B2CCD6;--1:#096E72">exp</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#82AAFF;--1:#3B61B0">g</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#D9F5DD;--1:#111111">[</span><span style="--0:#FF6A83;--1:#A24848">None</span><span style="--0:#D6DEEB;--1:#403F53">, :</span><span style="--0:#D9F5DD;--1:#111111">]</span><span style="--0:#D6DEEB;--1:#403F53">       </span><span style="--0:#919F9F;--1:#5F636F"># 沿 K 维逐列衰减</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">d </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> beta </span><span style="--0:#C792EA;--1:#8844AE">*</span><span style="--0:#D6DEEB;--1:#403F53"> (rawv </span><span style="--0:#C792EA;--1:#8844AE">-</span><span style="--0:#D6DEEB;--1:#403F53"> decayed </span><span style="--0:#C792EA;--1:#8844AE">@</span><span style="--0:#D6DEEB;--1:#403F53"> k)         </span><span style="--0:#919F9F;--1:#5F636F"># 长度为 V 的修正向量</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">state </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> decayed </span><span style="--0:#C792EA;--1:#8844AE">+</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#B2CCD6;--1:#096E72">outer</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#82AAFF;--1:#3B61B0">d</span><span style="--0:#D9F5DD;--1:#111111">,</span><span style="--0:#82AAFF;--1:#3B61B0"> k</span><span style="--0:#D6DEEB;--1:#403F53">)           </span><span style="--0:#919F9F;--1:#5F636F"># [V, K] 的秩一更新</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">out </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> state </span><span style="--0:#C792EA;--1:#8844AE">@</span><span style="--0:#D6DEEB;--1:#403F53"> q</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="k = rawk / sqrt(sum(rawk * rawk) + 1e-6)q = l2norm(q) * scaledecayed = state * exp(g)[None, :]       # 沿 K 维逐列衰减d = beta * (rawv - decayed @ k)         # 长度为 V 的修正向量state = decayed + outer(d, k)           # [V, K] 的秩一更新out = state @ q"><div></div></button></div></figure></div>
+<p>普通解码已经算出了 d，可以直接缓存它。投机验证保留计算 d 所需的输入，等接受长度确定后重算。<strong>Q 只用于生成输出，恢复状态时不需要 Q。</strong></p>
+<div class="sl-heading-wrapper level-h2"><h2 id="3-单步解码如何减少写回">3. 单步解码如何减少写回</h2><a class="sl-anchor-link" href="#3-单步解码如何减少写回"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3. 单步解码如何减少写回”</span></a></div>
+<p><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/linear/kda_backend.py#L803">forward_decode</a> 先执行因果卷积，再把处理后的 QKV 和缓存参数传给 <a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/linear/kernels/kda_triton.py#L64">TritonKDAKernel.packed_decode</a>。每个请求每步输入一个 token。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="31-接口与布局">3.1 接口与布局</h3><a class="sl-anchor-link" href="#31-接口与布局"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3.1 接口与布局”</span></a></div>
+<p>B 为批次请求数，N 为状态槽数，H 和 HV 分别为 K 头数和 V 头数，K 和 V 为对应头维度。以下均为单层视图。</p>
+<table>
+<thead>
+<tr>
+<th>核心参数</th>
+<th>形状</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">mixed_qkv</code></td>
+<td><code dir="auto">[B, 2*H*K + HV*V]</code></td>
+<td>卷积和 SiLU 后的 QKV</td>
+</tr>
+<tr>
+<td><code dir="auto">a</code>、<code dir="auto">dt_bias</code></td>
+<td><code dir="auto">[B, HV, K]</code>、<code dir="auto">[HV, K]</code></td>
+<td>衰减门输入和偏置</td>
+</tr>
+<tr>
+<td><code dir="auto">b</code>、<code dir="auto">A_log</code></td>
+<td><code dir="auto">[B, HV]</code>、<code dir="auto">[HV]</code></td>
+<td>更新门输入和衰减参数</td>
+</tr>
+<tr>
+<td><code dir="auto">initial_state</code></td>
+<td><code dir="auto">[N, HV, V, K]</code></td>
+<td>读取检查点，写回时原地更新</td>
+</tr>
+<tr>
+<td><code dir="auto">d_cache</code></td>
+<td><code dir="auto">[N, HV, L, V]</code></td>
+<td>历史修正向量</td>
+</tr>
+<tr>
+<td><code dir="auto">k_cache</code></td>
+<td><code dir="auto">[N, H, L, K]</code></td>
+<td>历史归一化键</td>
+</tr>
+<tr>
+<td><code dir="auto">g_cache</code></td>
+<td><code dir="auto">[N, HV, L, K]</code></td>
+<td>FP32 逐通道对数衰减</td>
+</tr>
+<tr>
+<td><code dir="auto">ssm_state_indices</code></td>
+<td><code dir="auto">[B]</code></td>
+<td>请求对应的物理槽号</td>
+</tr>
+<tr>
+<td><code dir="auto">write_pos</code>、<code dir="auto">force_flush</code></td>
+<td>各 <code dir="auto">[B]</code></td>
+<td>int32 游标和可选强制写回标记</td>
+</tr>
+<tr>
+<td><code dir="auto">out</code></td>
+<td><code dir="auto">[B, 1, HV, V]</code></td>
+<td>后端转置后返回 <code dir="auto">[1, B, HV, V]</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="32-状态重建与写回">3.2 状态重建与写回</h3><a class="sl-anchor-link" href="#32-状态重建与写回"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3.2 状态重建与写回”</span></a></div>
+<p><a href="/llm-inference/sglang/kda-replayssm/decode.svg"><img src="/llm-inference/sglang/kda-replayssm/decode.svg" alt="将衰减后的检查点与历史增量合并，计算当前输出，窗口未满追加向量，满时写回完整状态。"></a></p>
+<p>累计衰减由有效历史中 g 的前缀和与总和计算，按 K 通道施加。只读取下标小于 <code dir="auto">write_pos</code> 的记录。</p>
+<p>例如 L = 4 时，前三步分别在下标 0、1、2 写入向量。第四步读取这三条记录，合并当前 token 的更新并写回完整状态。游标归零后，旧记录即使仍在显存中也不会参与计算。</p>
+<ul>
+<li><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py#L278">元数据管理</a>每次 forward 只推进一次游标，所有 KDA 层共享本步的游标快照。通用内核支持强制写回，当前 KDA 不使用 GDN 的 radix 边界强制写回。</li>
+<li><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/fused_recurrent_linear_replayssm.py#L262">Triton 缓冲解码内核</a>每步仍读取完整检查点。KDA 的逐通道门控增加了缓存读量和重建计算，普通 packed decode 可能更快。</li>
+<li>Triton 缓冲分支要求 d、k、g、游标均存在且 <code dir="auto">lower_bound is None</code>。安全门控会跳过该分支。仅看到分配了 d、k 缓冲区，不能判断缓冲解码已经生效。</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="4-投机验证如何提交状态">4. 投机验证如何提交状态</h2><a class="sl-anchor-link" href="#4-投机验证如何提交状态"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4. 投机验证如何提交状态”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="41-verify-阶段">4.1 Verify 阶段</h3><a class="sl-anchor-link" href="#41-verify-阶段"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4.1 Verify 阶段”</span></a></div>
+<p><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/linear/kda_backend.py#L1313">_forward_target_verify</a> 以 <code dir="auto">replayssm_rawv is not None</code> 判断是否启用重放。常规验证保存每一步的完整状态。重放模式下，<code dir="auto">intermediate_ssm</code> 为空，验证仍计算所有候选 token 的输出，并保留本轮开始时的持久状态。</p>
+<p>以 <a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/linear/kernels/kda_triton.py#L197">Triton 验证接口</a>为例，<code dir="auto">cache_ring=True</code> 开启窗口写入，<code dir="auto">disable_state_update=True</code> 禁止覆盖持久状态，<code dir="auto">intermediate_states_buffer=None</code> 关闭逐步快照。</p>
+<table>
+<thead>
+<tr>
+<th>单层窗口字段</th>
+<th>形状</th>
+<th>记录时机和类型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">replayssm_rawk</code></td>
+<td><code dir="auto">[N, H, L, K]</code></td>
+<td>卷积和 SiLU 后、L2 归一化前的 K，激活类型</td>
+</tr>
+<tr>
+<td><code dir="auto">replayssm_rawv</code></td>
+<td><code dir="auto">[N, HV, L, V]</code></td>
+<td>卷积和 SiLU 后、Delta 修正前的 V，激活类型</td>
+</tr>
+<tr>
+<td><code dir="auto">replayssm_g</code></td>
+<td><code dir="auto">[N, HV, L, K]</code></td>
+<td>已计算的逐通道对数衰减，FP32</td>
+</tr>
+<tr>
+<td><code dir="auto">replayssm_beta</code></td>
+<td><code dir="auto">[N, HV, L]</code></td>
+<td>已计算的更新门，FP32</td>
+</tr>
+</tbody>
+</table>
+<p>这里 N 是窗口行数，可能与持久状态槽数不同。<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/fused_sigmoid_gating_recurrent.py#L430">窗口写入逻辑</a>在门控计算之后、K 归一化和 V 修正之前执行。KDA 每轮从下标 0 开始覆盖窗口，提交后无须维护跨轮环形游标。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="42-commit-阶段">4.2 Commit 阶段</h3><a class="sl-anchor-link" href="#42-commit-阶段"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4.2 Commit 阶段”</span></a></div>
+<p><a href="/llm-inference/sglang/kda-replayssm/commit.svg"><img src="/llm-inference/sglang/kda-replayssm/commit.svg" alt="验证 8 步，接受前 3 步。SSM 重放下标 0 至 2 得到 S3，卷积复制下标 2 得到 C3。"></a></p>
+<table>
+<thead>
+<tr>
+<th>时点</th>
+<th>SSM 状态</th>
+<th>卷积窗口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>验证 8 步</td>
+<td>从 S0 生成 8 步输出，记录各步的 rawk、rawv、g、β，保留 S0</td>
+<td>保存 8 步窗口</td>
+</tr>
+<tr>
+<td>接受 3 步（含 bonus）</td>
+<td>按下标 0、1、2 顺序重放，写回 S3</td>
+<td>复制下标 2 的窗口，得到 C3</td>
+</tr>
+<tr>
+<td>下一轮入口</td>
+<td>从 S3 开始</td>
+<td>从 C3 开始</td>
+</tr>
+</tbody>
+</table>
+<p>对于线性候选链，<code dir="auto">accept_lens</code> 已包含 bonus token，最后接受位置为 <code dir="auto">accept_lens - 1</code>。上例中后五条记录不参与提交。若接受前缀跨过跟踪边界，内核还会把指定步骤更新后的状态写入跟踪槽。</p>
+<p>两条调用路径最终汇入 <a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/kda_replayssm_spec_decode.py#L347">commit_kda_replayssm_after_verify</a>。</p>
+<ul>
+<li><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/speculative/spec_utils.py#L1405">通用提交路径</a>直接传入 <code dir="auto">accept_lens</code>。</li>
+<li><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py#L1669">DSpark / DFlash 直接提交路径</a>通过 <code dir="auto">last_correct_step_indices + 1</code> 得到提交长度。</li>
+</ul>
+<p><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/kda_replayssm_spec_decode.py#L147">Exact Fold 内核</a>沿时间顺序执行第 2 节中的状态更新，跳过 Q 和输出计算。<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/kda_replayssm_spec_decode.py#L264">多层入口</a>将层号和 V 头合并到同一网格维度，一次启动处理所有层。卷积则利用已有的中间窗口，按最后接受位置直接复制。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="43-接入时必须保持的约束">4.3 接入时必须保持的约束</h3><a class="sl-anchor-link" href="#43-接入时必须保持的约束"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4.3 接入时必须保持的约束”</span></a></div>
+<ul>
+<li><strong>候选拓扑</strong>：仅支持线性链，<code dir="auto">speculative_eagle_topk</code> 为 1 或未设置。树形候选的接受路径未必是连续前缀。</li>
+<li><strong>行号一致性</strong>：<code dir="auto">state_batch_indices</code> 指向持久状态槽。窗口独立分配时，<code dir="auto">ring_indices</code> 必须沿用本轮验证解析出的行号。变长批次按各请求的有效长度提交，跳过填充行。</li>
+<li><strong>窗口容量</strong>：<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/mem_cache/memory_pool.py#L867">常规 MambaPool</a>要求 L 为 2 的幂且至少覆盖一个最大验证窗口。<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/mem_cache/kv/decl.py#L365">统一内存声明路径</a>要求 L 为 2 的幂且至少覆盖两个最大验证窗口。两处检查不同，部署时应按实际分配路径确认。</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="44-sglang-的-lazy-replayssm何时合并完整状态">4.4 SGLang 的 Lazy ReplaySSM：何时合并完整状态</h3><a class="sl-anchor-link" href="#44-sglang-的-lazy-replayssm何时合并完整状态"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4.4 SGLang 的 Lazy ReplaySSM：何时合并完整状态”</span></a></div>
+<p>这里的 Lazy 指 GDN 投机解码中的 <strong>lazy fold（延迟合并）</strong>。采样一结束，系统就知道哪些 token 被接受，可以立即更新请求的逻辑进度。把这些更新合并成一整块 <code dir="auto">temporal</code> 矩阵的工作可以留到后面。要判断状态是否最新，必须同时看检查点和有效历史。这个策略由 <a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/speculative/spec_utils.py#L1364">GDN 提交分支</a>选择，不能从前缀缓存选项 <code dir="auto">extra_buffer_lazy</code> 推断它是否启用。</p>
+<p>下图以 GDN 通用 FP32 投机路径为例，假设未强制每轮合并，也没有额外的状态跟踪请求。两条分支接受的 token 相同，区别在于下一轮需要读取多少历史记录。</p>
+<p><a href="/llm-inference/sglang/kda-replayssm/lazy-replayssm.svg"><img src="/llm-inference/sglang/kda-replayssm/lazy-replayssm.svg" alt="Lazy ReplaySSM 流程图：采样后根据历史长度决定保留增量还是写回检查点"></a></p>
+<p><strong>一次验证与提交</strong>可以沿下面三步追踪。</p>
+<ol>
+<li><strong>读取历史并计算输出</strong>。<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L10">GDN Verify</a> 从检查点和环形缓存中的有效记录计算当前候选输出。它用分块 delta rule 直接求输出，无需逐个构造候选状态矩阵。历史的核心是修正向量 d、归一化键 k 和标量衰减 g，紧凑实现还保留 d 和 k 的低位残差。KDA 的 g 按通道变化，两套计算不能直接互换。</li>
+<li><strong>只提交有效前缀</strong>。<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L1486">提交函数</a>按请求取环形缓存行。对于从空历史开始、尚未触发合并的请求，接受 3 步就把 <code dir="auto">write_pos</code> 从 0 推到 3。被拒绝的记录即使仍在显存中，也不进入下一轮有效历史，后续候选可覆盖这些位置。卷积窗口仍需恢复到最后接受的位置。</li>
+<li><strong>按需合并</strong>。<code dir="auto">cache_base</code> 是历史起点，<code dir="auto">write_pos</code> 是尚未合并的有效记录数，第 i 条记录位于 <code dir="auto">(cache_base + i) % L</code>。达到容量条件时，提交阶段将有效历史合入检查点，并在<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L847">收尾内核</a>中推进起点、清零历史长度和标志。若跨过前缀缓存跟踪边界，还可以单独保存边界状态，不必截断当前请求的历史。</li>
+</ol>
+<div class="sl-heading-wrapper level-h3"><h3 id="45-为什么窗口没满就触发合并">4.5 为什么窗口没满就触发合并</h3><a class="sl-anchor-link" href="#45-为什么窗口没满就触发合并"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4.5 为什么窗口没满就触发合并”</span></a></div>
+<p>设窗口容量 L = 16，每轮最多验证 D = 4 步，初始检查点为 S0。假设走通用 GDN FP32 路径，不触发额外跟踪。按<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L924">游标更新内核</a>，在本轮得到新的历史长度 h 后，若 <code dir="auto">h + 2 × D &gt; L</code>，本次提交就安排合并。</p>
+<p><a href="/llm-inference/sglang/kda-replayssm/lazy-fold.svg"><img src="/llm-inference/sglang/kda-replayssm/lazy-fold.svg" alt="窗口长度 16，每轮最多验证 4 步。累计接受 3、6、8 步时保留 S0，第 9 步触发合并并写回 S9。"></a></p>
+<table>
+<thead>
+<tr>
+<th>轮次</th>
+<th style="text-align: right">本轮接受步数（含 bonus）</th>
+<th style="text-align: right">合并前 h</th>
+<th>提交后的检查点</th>
+<th>仍需回放的历史</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td style="text-align: right">3</td>
+<td style="text-align: right">3</td>
+<td>S0</td>
+<td>第 1～3 步</td>
+</tr>
+<tr>
+<td>2</td>
+<td style="text-align: right">3</td>
+<td style="text-align: right">6</td>
+<td>S0</td>
+<td>第 1～6 步</td>
+</tr>
+<tr>
+<td>3</td>
+<td style="text-align: right">2</td>
+<td style="text-align: right">8</td>
+<td>S0</td>
+<td>第 1～8 步</td>
+</tr>
+<tr>
+<td>4</td>
+<td style="text-align: right">1</td>
+<td style="text-align: right">9</td>
+<td>S9</td>
+<td>空，下一轮从槽位 9 开始</td>
+</tr>
+</tbody>
+</table>
+<p>第 3 轮恰好等于 16，严格大于条件未成立。第 4 轮虽然还有 7 个空位，但若再接受一个完整窗口，就只剩 3 个位置，无法容纳之后的 4 步验证。采样器要读取整轮候选的输出，不能提前假设后几步会被拒绝。</p>
+<p><strong>对照 KDA</strong>。相同的接受序列下，第 4.2 节的 KDA Spec 每轮结束都会把 <code dir="auto">temporal</code> 更新为 S3、S6、S8、S9。GDN 示例只在第 4 轮合并一次，但每轮可见的逻辑进度完全相同。收益来自减少完整状态写回，代价是每次验证要读更长的历史。上表只统计合并次数，不能据此推导加速比。</p>
+<p>这条优化有明确的分发条件。该版本的通用 GDN 提交在 <code dir="auto">temporal</code> 非 FP32 时设置 <code dir="auto">fold_every_commit=True</code>，<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/layers/attention/hybrid_linear_attn_backend.py#L1722">DSpark / DFlash 的 GDN 直接提交</a>也要求每轮合并。排查时先确认走的是 GDN 还是 KDA，再检查实际提交入口、状态类型和每轮提交后的游标。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="5-kda-投机验证的临时显存估算">5. KDA 投机验证的临时显存估算</h2><a class="sl-anchor-link" href="#5-kda-投机验证的临时显存估算"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “5. KDA 投机验证的临时显存估算”</span></a></div>
+<p>假设单层、单请求、一个 K 头对应一个 V 头，K = V = 128，验证 8 步，L = 16，状态为 FP32，激活为 BF16。</p>
+<table>
+<thead>
+<tr>
+<th>存储项</th>
+<th>计算方式</th>
+<th style="text-align: right">占用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>逐步保存完整状态</td>
+<td>8 × 128 × 128 × 4 字节</td>
+<td style="text-align: right">512 KiB</td>
+</tr>
+<tr>
+<td>重放所需的四组记录</td>
+<td>16 × (2 × 128 × 2 + 128 × 4 + 4) 字节</td>
+<td style="text-align: right">16.06 KiB</td>
+</tr>
+<tr>
+<td>当前实际分配的六组记录</td>
+<td>四组记录再加 d、k 两组缓冲区</td>
+<td style="text-align: right">24.06 KiB</td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/mem_cache/memory_pool.py#L825">当前实现</a>为保持解码分发行为，仍为 KDA 投机验证分配 d、k 两组缓冲区。在相同行数下，六组记录相对完整快照减少约 <strong>95.3%</strong>。此比例仅针对上述临时存储，不含持久状态、卷积窗口和额外槽位，不能直接用于估算整机显存或吞吐提升。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="6-ascend-npu-适配建议">6. Ascend NPU 适配建议</h2><a class="sl-anchor-link" href="#6-ascend-npu-适配建议"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6. Ascend NPU 适配建议”</span></a></div>
+<p>当前 <a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/hardware_backend/npu/attention/ascend_kda_backend.py#L356">Ascend 验证入口</a>要求 <code dir="auto">intermediate_ssm</code> 非空。<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/srt/hardware_backend/npu/attention/ascend_kda_backend.py#L540">提交路径</a>通过 <code dir="auto">move_intermediate_cache_kda</code> 复制选定快照。直接开启 Spec ReplaySSM 会与这条验证路径的缓存要求冲突。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="61-懒加载方案在下一轮-kda-状态更新时重放">6.1 懒加载方案：在下一轮 KDA 状态更新时重放</h3><a class="sl-anchor-link" href="#61-懒加载方案在下一轮-kda-状态更新时重放"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6.1 懒加载方案：在下一轮 KDA 状态更新时重放”</span></a></div>
+<p>这里的“懒加载”指延迟计算并写回完整 SSM 状态。采样结束时就确定接受了哪些 token，下一次需要使用状态时才执行重放。以下将负责递推的模块称为 KDA 状态更新模块。</p>
+<p>三种实现的重放时机不同。</p>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th>本轮提交时</th>
+<th>下一轮读取时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/kda_replayssm_spec_decode.py#L347">当前 KDA Spec</a></td>
+<td>每轮重放接受前缀并写回</td>
+<td>直接读取最新 temporal</td>
+</tr>
+<tr>
+<td><a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/python/sglang/kernels/ops/attention/linear/gdn_replayssm_spec_decode.py#L1486">GDN 循环缓存</a></td>
+<td>按接受数推进游标，按容量和跟踪需求合并状态</td>
+<td>可从检查点和历史增量计算输出</td>
+</tr>
+<tr>
+<td>建议的 Ascend KDA 延迟重放</td>
+<td>记录接受长度和窗口位置，处理卷积回滚</td>
+<td>在状态更新模块内先重放上一轮，再验证本轮</td>
+</tr>
+</tbody>
+</table>
+<p>以下是建议的时序，当前 Ascend 路径尚未实现。其中 <code dir="auto">pending_len</code>（接受长度）和 <code dir="auto">pending_row</code>（窗口行号） 是建议新增的每请求元数据。</p>
+<p><a href="/llm-inference/sglang/kda-replayssm/ascend.svg"><img src="/llm-inference/sglang/kda-replayssm/ascend.svg" alt="采样后保留接受前缀，回滚卷积。下轮验证或导出之前重放旧记录，写回已接受的状态，再使用新窗口。"></a></p>
+<p>例如第 r 轮从 S0 验证 8 步并接受 3 步。此时逻辑状态已是 S3，物理 <code dir="auto">temporal</code> 仍是 S0。第 r+1 轮先读取旧窗口下标 0、1、2，在片上得到 S3。把 S3 保存为新的检查点后，直接用片上的 S3 计算新候选。新候选的末态尚未经过采样，不能覆盖 S3。</p>
+<p><strong>实现约束</strong></p>
+<ul>
+<li>旧窗口必须保留到对应层读完。复用同一窗口时应保证先读后写，存在并发覆盖时可用双缓冲。双缓冲的额外空间需单独计入第 5 节估算。</li>
+<li>各层共用同一份待重放元数据，全部相关层消费后才能清除或替换。按稳定的请求行号关联窗口，避免批次重排造成错读。首次进入和已完成重放的请求直接使用检查点。</li>
+<li>前缀缓存复制、状态迁移等需要完整状态的操作必须先完成重放。若接受区间跨过跟踪边界，还需在对应步保存快照，并保证读取方使用前已就绪。</li>
+</ul>
+<p>融合有机会省去单独的提交内核启动和下一轮对新检查点的重复读取。重放计算仍然存在，应合并统计相邻两轮耗时。验收时以原快照路径为基准，在重放完成后比较已提交状态，并比较新一轮首步输出和卷积窗口。覆盖部分接受、全部接受、填充、请求重排、连续多轮和跨跟踪边界。</p>
+<p>可参考现有的<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/test/registered/kernels/ops/attention/test_kda_replayssm_ring_fused.py#L58">窗口写入与重放一致性测试</a>、<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/test/registered/kernels/ops/attention/test_kda_replayssm_ring_ragged.py#L124">变长验证测试</a>和<a href="https://github.com/randgun/sglang/blob/ca30f063269bf1e790de1559a9edd28eaff63229/test/registered/kernels/ops/attention/test_kda_replayssm_fold_batched.py#L74">跨层提交测试</a>。本文基于源码分析和存储量计算，未进行 GPU 或 NPU 性能实测。</p>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/llm-inference/deepinfer/cache/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>上一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>DeepInfer · DeepInfer 的环形状态缓存</span></span></a><a href="/llm-inference/sglang/radix/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>下一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>SGLang · 从前缀复用理解 SGLang RadixAttention</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
