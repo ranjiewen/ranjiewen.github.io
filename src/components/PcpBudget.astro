@@ -1,0 +1,70 @@
+<section id="pcp-budget" aria-label="单层通信量估算">
+  <div class="controls">
+    <label>前缀命中 <output>95%</output>
+      <input type="range" min="0" max="99" value="95" aria-label="前缀命中百分比" />
+    </label>
+    <label>缓存池容量
+      <select><option>160</option><option>256</option><option>512</option><option selected>1024</option></select> K
+    </label>
+  </div>
+  <div aria-live="polite">
+    <p>本轮新增 <b></b></p>
+    <div><i></i></div>
+    <p>有效共享前缀 <b></b></p>
+    <div><i></i></div>
+    <p>LayerSplit 全池广播 <b></b></p>
+    <div><i></i></div>
+    <small></small>
+    <div class="receive">
+      <strong>PCP8 · 每卡平均接收量（单层）</strong>
+      <dl>
+        <dt>复制池</dt><dd></dd>
+        <dt>序列分片，按需汇集</dt><dd></dd>
+        <dt>LayerSplit，全池广播</dt><dd></dd>
+      </dl>
+    </div>
+  </div>
+</section>
+<script>
+  const box = document.querySelector<HTMLElement>('#pcp-budget')!;
+  const hit = box.querySelector('input')!;
+  const pool = box.querySelector('select')!;
+  function updateBudget() {
+    const prefix = 128 * Number(hit.value) / 100;
+    const capacity = Number(pool.value);
+    const sizes = [Math.min(32,128-prefix),prefix,prefix ? capacity : 0];
+    const [chunk, history, broadcast] = sizes;
+    const receivedMiBPerK = 1.375 * 7 / 8;
+    box.querySelectorAll('dd').forEach((cell, i) => {
+      const extra = [0, history, broadcast][i];
+      cell.textContent = ((chunk + extra) * receivedMiBPerK).toFixed(2) + ' MiB';
+    });
+    box.querySelector('output')!.value = hit.value + '%';
+    sizes.forEach((k,i) => {
+      box.querySelectorAll('b')[i].textContent = k.toFixed(2)+' K · '+(k*1.375).toFixed(2)+' MiB';
+      box.querySelectorAll('i')[i].style.width = (100*k/capacity)+'%';
+    });
+    box.querySelector('small')!.textContent = prefix ?
+      '广播载荷约为有效前缀的 '+(capacity/prefix).toFixed(2)+' 倍。' :
+      '首个 chunk 可跳过历史预取。后续 chunk 已有前缀。';
+  }
+  box.addEventListener('input',updateBudget);
+  updateBudget();
+</script>
+<style>
+  section {padding:1rem;border:1px solid var(--sl-color-gray-5);border-radius:.8rem}
+  .controls {display:flex;justify-content:space-between;flex-wrap:wrap;gap:.6rem}
+  label,select,input,output {margin:0;vertical-align:middle;font:inherit}
+  input {width:7rem}
+  b {float:right;font-size:.9em;font-variant-numeric:tabular-nums}
+  p+div {background:var(--sl-color-gray-6);height:.55rem;margin:.3rem 0;border-radius:1rem}
+  i {display:block;background:#149b85;height:100%;border-radius:inherit}
+  div:nth-of-type(2)>i {background:#5084de}
+  div:nth-of-type(3)>i {background:#9768dc}
+  small {display:block;margin-top:1rem}
+  .receive {border-top:1px solid var(--sl-color-gray-5);padding-top:.8rem;margin-top:.8rem}
+  .receive dl {display:grid;grid-template-columns:1fr auto;gap:.4rem;font-size:.9em}
+  .receive dt,.receive dd {margin:0}
+  .receive dd {text-align:right;font-variant-numeric:tabular-nums}
+  @media(max-width:450px){b{display:block;float:none}}
+</style>

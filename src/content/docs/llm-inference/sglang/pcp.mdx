@@ -1,0 +1,384 @@
+---
+title: SGLang PCP 全景：从 Zigzag、Interleave 到 KV 分片与共享前缀
+description: 梳理 SGLang PCP 重构、两种切分策略、三种 KV 布局、MoE 和 Decode，用 Ascend DSA 的 128K 共享前缀案例比较 DP8 与 PCP8。
+sidebar:
+  label: SGLang · PCP 与共享前缀
+---
+
+import PcpBudget from '../../../../components/PcpBudget.astro'
+
+2026-12-28 · [SGLang main @ 131c841a](https://github.com/sgl-project/sglang/tree/131c841a002479b44e18df807712ef0e81bafe19) · 源码分析
+
+**PCP 有几种方案，取决于看哪一步。** 计算时看每卡能否访问完整 KV，分工时看查询行怎么切，存储时看历史缓存放在哪张卡。以 DeepSeek V3.2 的 Ascend 路径为例，Interleave 分配查询行，AllGather 汇集新增 KV，LayerSplit 可选地按层分配历史缓存。三者能同时出现在一次前向中。
+
+一条 128K 请求首次进入服务时，八张卡可以一起算它。换成 1024 条请求，每条已经命中 95% 的公共前缀，八张卡还值得一起算同一批请求吗？
+
+**先看目标。** 单条冷请求想缩短首字延迟，优先测 PCP8。大量热请求能均匀分发、每路放得下前缀时，先用 DP8 建吞吐基线。若每卡 KV 池限制并发，再测 PCP8 + LayerSplit。决定第三种方案收益的关键是每轮要广播多少历史数据，以及其中多少能被计算掩盖。
+
+前两节梳理通用实现，第 3～7 节以 DeepSeek V3.2 一类模型的 DSA（DeepSeek Sparse Attention）为例。PCP 指 Prefill Context Parallelism，DCP 是 Decode 阶段的并行策略。下面的数字是容量与通信估算，未在 NPU 上实测。
+
+## 1. 从旧版 PCP 到当前实现
+
+**通用 PCP 已完成重构。** 旧文章把 Single-batch 和 Multi-batch 写成两套实现，反映的是当时两次 PR 的能力边界。现在 SGLang 用同一个策略接口决定如何分配 token。`--cp-strategy` 的内置选项有两个，`zigzag` 和 `interleave`。二者都能描述多请求批次，具体支持范围还取决于模型和 Attention 后端。
+
+[知乎原文](https://zhuanlan.zhihu.com/p/2020174181589890682)第 2.1～2.3 节的两条路径，可以按下面的表阅读。历史部分依据原文节选及对应 PR，当前行为以源码为准。
+
+| 原文中的实现 | 现在到哪里找 | 哪些结论需要更新 |
+| --- | --- | --- |
+| [#12065](https://github.com/sgl-project/sglang/pull/12065) · Single-batch，`in-seq-split` | [ZigzagCPStrategy](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/zigzag.py#L222) | 保留首尾配对。现在按请求构建切块和恢复索引，不能再把 batch size = 1 当作算法限制 |
+| [#13959](https://github.com/sgl-project/sglang/pull/13959) · Multi-batch，`round-robin-split` | [InterleaveCPStrategy](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/interleave.py#L199) | 保留跨请求交错分配。复制 KV 是一种存储选择，和交错分配可以分开讨论 |
+| 通用、DSA、NSA 各自的开关和 mode | [统一参数校验](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/arg_groups/parallel_hook.py#L144) | 按模型选 `--enable-prefill-cp --attn-cp-size N --cp-strategy …`。只设组大小不会启用 PCP |
+| 过渡期的 `SGLANG_ENABLE_CP_V2` | [已移除的环境变量](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/environ.py#L3189) | 策略化实现已成为通用路径，删除这个环境变量。新代码里查 `is_cp_active`，无需寻找 V2 开关 |
+
+[上游重构路线图 #27252](https://github.com/sgl-project/sglang/issues/27252)记录了从 [策略抽象](https://github.com/sgl-project/sglang/pull/27313)、[Interleave 迁移](https://github.com/sgl-project/sglang/pull/30482)、[MLA Zigzag 迁移](https://github.com/sgl-project/sglang/pull/31619)到[移除旧通用运行时](https://github.com/sgl-project/sglang/pull/36228)和[统一 API 命名](https://github.com/sgl-project/sglang/pull/36229)的过程。路线图中曾出现的模型组合要再过一次当前校验。例如 [DeepSeek V3.2 明确拒绝 zigzag，MiMo V2 系列要求 zigzag](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/arg_groups/parallel_hook.py#L116)。旧 PR 的历史模型和今天可用的命令有区别。
+
+### 1.1 从一批请求看全局数据流
+
+TP 通常把权重或注意力头分给不同 rank，适合切分单层矩阵计算。长 Prefill 还多出一个可分工的维度，即大量新增查询行。PCP 把这些行分配到多个 rank，使一条请求也能利用整个组。每卡分到约 1/N 的查询，不代表计算时间也缩到 1/N。
+
+~~~text
+启动    并行组大小 + 模型校验 → init_cp_strategy
+                                      ↓
+每批    Radix 命中 H，新增 T → is_cp_active(batch)
+                              ├─ 否 → 常规 forward
+                              └─ 是 → build_metadata + padding
+                                          ↓
+每层    Zigzag / Interleave → 本地 hidden、位置、Q 和新增 KV
+                                          ↓
+        历史 KV 来源 ──────────────→ 本层可见 KV ← 汇集新增 KV
+        ├─ 本卡常驻                       ↓
+        ├─ 按层 Broadcast          本地 Q 完成 Attention
+        └─ 按页 AllGather                 ↓
+                              按 FFN / MoE 布局转换行
+                                          ↓
+                              取回本卡行 → 下一层
+                                          ↓
+出口    按模型恢复所需输出行 → logits / 采样，或 PD 移交缓存
+~~~
+
+图中三种历史来源是不同配置下的备选路径。沿调用链排查时，先看[策略工厂](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/base.py#L289)选了什么，再看 [Eager Runner](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/model_executor/runner/eager_runner.py#L271) 是否真的为本批调用 [prepare_cp_forward](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/utils.py#L274)。后者用总长度和新增长度生成 `attn_cp_metadata`，区分逻辑行和补齐后的物理行。模型、Attention 内核和缓存池仍各自负责后端细节。
+
+### 1.2 两种 Attention 算法与两种 token 切法
+
+原文第一节问的是**一次 Attention 怎样得到完整结果**。
+
+- **Partial Q + Full KV**。每卡只处理本地 Q，计算时可访问所需的全部 KV。在本文的 Ascend DSA 路径，先汇集新增 KV，再利用历史缓存，Indexer 从中选择候选。每条 Q 的最终输出在本卡完成，无需跨卡合并 softmax。Full KV 表示可访问范围，稀疏 Attention 仍只选部分位置。
+- **Partial Q + Partial KV**。每一步只看到部分 KV。可以轮转 KV 块，或者移动 Q 并归并局部结果。需要维护在线 softmax 状态或按 LSE 加权合并。第 6 节比较两类通信。
+
+原文第二节问的是**哪些查询行归哪张卡**。下图固定 16 个新增 token，四卡处理一条请求。数字表示逻辑位置。最后一列用无历史的稠密因果 Attention 计算每卡有效 Q-K 对数，即把本卡的 `位置 + 1` 求和。
+
+| 切法 | rank 0 | rank 1 | rank 2 | rank 3 | 各卡有效对数 |
+| --- | --- | --- | --- | --- | --- |
+| 连续均分 | 0–3 | 4–7 | 8–11 | 12–15 | 10 / 26 / 42 / 58 |
+| Zigzag | 0–1、14–15 | 2–3、12–13 | 4–5、10–11 | 6–7、8–9 | 34 / 34 / 34 / 34 |
+| Interleave | 0、4、8、12 | 1、5、9、13 | 2、6、10、14 | 3、7、11、15 | 28 / 32 / 36 / 40 |
+
+Zigzag 按请求切成 2N 块，首尾配对让早期和晚期的查询互补，每段内部仍连续。Interleave 把拼接后的新增行按全局下标取模，每卡行数接近，但各行访问的历史长度仍可能不同。上例若所有行都多出 H 个历史位置，每卡都增加 4H 对，负载的相对差距会缩小。DSA 的实际成本还受索引、top-k 和访存影响。
+
+**再看一个多请求例子。** 两个请求分别新增 5 和 4 行，CP2 的 Interleave 按 `A0 A1 A2 A3 A4 B0 B1 B2 B3` 分配。rank 0 拿 `A0 A2 A4 B1 B3`，rank 1 拿 `A1 A3 B0 B2`。第二条从 rank 1 开始，不能对每条请求都从 rank 0 重启计数。为执行等长 AllGather，第二卡可补一行，恢复顺序后排除补齐行。位置编码和可见历史仍按各自请求计算，不允许 B 访问 A。
+
+[Zigzag 的批次判断](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/zigzag.py#L154)通常要求每条新增长度至少为 2N，特定后端允许非混合批带短请求。[Interleave](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/interleave.py#L199)检查整批新增总量至少为 N。两者均有批次条件。连续块利于支持变长因果掩码的内核，交错行适合能按全局位置索引的内核。仅凭 dense 或 sparse 标签无法确定某个模型能用哪种策略。
+
+## 2. KV、MoE 和 Decode 分别如何处理
+
+### 2.1 计算时能访问完整 KV，常驻时可以分片
+
+| 常驻布局 | 各卡长期保留什么 | 带历史时怎样准备本层 |
+| --- | --- | --- |
+| CP 组内复制 | 每层的全部本地 KV 数据 | 本地读取历史，汇集本轮新行 |
+| LayerSplit | 自己负责的若干整层 | 本层 owner 广播，远端使用临时区，再补入新行 |
+| Page Interleave | 各层中归本卡的物理页 | 按请求页表组织历史页，提前 AllGather 到双缓冲区，与新行一起供本层读取 |
+
+这里有两个容易混淆的 Interleave。`--cp-strategy interleave` 决定**谁算某个 token**。`--enable-kv-cache-sharding` 决定**谁长期保存某一页**。后者已有[独立的页分片池实现](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/mem_cache/page_interleave_pool.py#L17)，有 CP 时优先沿 [Attention CP 组](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/mem_cache/page_interleave.py#L115)分片。`--cp-kv-layout` 则是[注册式扩展入口](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/base.py#L258)，不要把它当作开启页分片的同义参数。
+
+**共享前缀为何值得单独看？** 五条请求引用相同物理页时，[页分片池](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/mem_cache/page_interleave_pool.py#L417)按 owner 和本地页号排序，相同页映射到同一临时槽。通信块上界仍按请求分别向上取整后累加。去重节省有效槽位，不能直接推导出传输字节数恰好下降五倍。后文 Ascend LayerSplit 使用另一套按层广播逻辑。
+
+[当前 DSA 页分片的后端校验](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/arg_groups/kv_shard_hook.py#L76)要求 CUDA、Interleave、PP1、TRTLLM、FP8 E4M3、64-token 页等条件，并排除 LayerSplit。它是上游已有实现，不能照搬到本文的 Ascend DSA 服务。
+
+### 2.2 为什么 Attention 后还会看到 AllGather
+
+沿用原文的八卡例子。假设没有 Attention DP，EP = 1，常规并行组内 `tp_size=8`、`attn_cp_size=2`，则 Attention TP 宽度为 4。rank 0～3 和 4～7 各组成一个 TP4 组，对应的 CP 对是 (0,4)、(1,5)、(2,6)、(3,7)。两组处理不同查询行，Interleave 下分别是偶数行和奇数行。
+
+| MoE 布局示例 | Attention → MoE → 下一层 | 代价 |
+| --- | --- | --- |
+| `moe_dp_size=2`，两组 MoE TP4 | 保留各组已有 token 行 → 各组计算 → 继续处理原分片 | 每组各有一套专家权重，避免为了切换到全组 TP 而跨 CP 收齐行 |
+| `moe_dp_size=1`，MoE TP8 | 收齐 hidden 行 → 八卡共同算 MoE → 归约并取回对应行 | 权重切得更细，增加层边界的行通信 |
+
+这里传的是 **hidden states**。Attention 前的 AllGather 传的是 **KV**，两者出现的位置、张量宽度和目的都不同。当前实现根据[并行组大小](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/dp_attention.py#L1584)和[层边界布局](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/layer_boundary/layout.py#L223)决定转换。DSA/MLA 的等长路径可以配对 AllGather 与 ReduceScatter，GQA 还有带填充的 MoE 组路径。具体模型、EP 路由和算子融合会影响最终通信，不能把表格当成所有模型均可自由切换的命令。
+
+### 2.3 Decode 会不会重复计算
+
+- **同一服务承接 Decode**。常规单步 Decode 不满足 Prefill 的批次条件。复制权重和 KV 的路径可能重复计算。当前另有 [`--cp-decode-attn-mode`](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/arg_groups/model_hook.py#L236)，`tp` 可在支持的模型上切 Attention 权重，`dp` 仅面向满足约束的单机 SM90 DeepSeek-V4.1 等特定配置。不能推断所有 PCP 模型都能使用这两个模式。
+- **PD 分离**。Prefill 组负责构建和移交缓存，Decode 组按自己的布局消费。本文的 DSA LayerSplit 仅部署在 Prefill 端，不能把它的临时缓冲区当作 Decode 的常驻缓存。
+- **DCP**。它沿历史上下文分配 Decode 工作。当前[参数校验](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/arg_groups/parallel_hook.py#L435)拒绝在同一服务配置中同时设置 `--dcp-size > 1` 和 `--enable-prefill-cp`。DCP 的通信选项也不能直接用来切换 PCP 算法。
+
+
+## 3. 同样是 32K，八张卡分别在算什么
+
+假设每卡每轮可处理 4K 个新增 token，K = 1024。DP8 表示八路独立的 Attention 请求调度和缓存域。PCP8 表示一个八卡组共同处理一批 token。暂时忽略权重并行、专家通信和调度开销。
+
+~~~text
+DP8    请求 A ── 4K ── rank 0 ── 本地前缀 A
+       请求 B ── 4K ── rank 1 ── 本地前缀 B
+          …                …
+       请求 H ── 4K ── rank 7 ── 本地前缀 H
+
+PCP8   一批新增 32K ── 交错切分 ┬─ rank 0  位置 0, 8, 16, …
+                               ├─ rank 1  位置 1, 9, 17, …
+                               └─ rank 7  位置 7,15, 23, …
+                                     ↓ 每卡保留本地 Q
+                              汇集 K/V，按原序写回
+                                     ↓
+                              各卡只算自己的查询行
+~~~
+
+### 3.1 第一轮，冷启动与预热
+
+- **只发一条 128K**。DP8 只有一路接到它，按 4K 分块要 32 轮。PCP8 可以每轮推进 32K，共 4 轮。两种轮次的耗时不同，不能据此推导出 8 倍加速。
+- **给每路 DP 各发一条相同的 128K**。DP8 并行跑 32 轮，形成八份独立的前缀。PCP8 预热一个缓存域只需处理一条，但采用全层复制时仍会在八卡各保存一份。预热成本和物理副本数要分开统计。
+- **比较等量冷请求**。给两组各发八条、禁止复用时，总工作都是 1024K，理论下限同为 32 轮。允许复用时要记录后到请求是否等到首条写入，不能把同时到达的冷请求预设为命中。
+
+### 3.2 第二轮，1024 条请求各命中 95%
+
+假设每条总长 128K，前 121.6K 完全相同，最后 6.4K 各不相同。两组都已预热，命中按 token 计算，忽略页对齐。每个缓存域可以共享同一份前缀，私有后缀随在途请求数增长。
+
+| 指标 | DP8 | PCP8 |
+| --- | --- | --- |
+| 单条新增 6.4K | 一路至少 2 轮 | 组内可在 1 轮完成 |
+| 满载时 32K 预算 | 八路分别填充 4K | 约能装 5 条完整后缀 |
+| 理想均衡、可混装分块 | 每路 128 条，至少 205 轮 | 全组 1024 条，至少 205 轮 |
+| 可能拖慢吞吐的因素 | 路由倾斜、分块空隙、局部驱逐 | 跨卡同步、数据重排、历史广播 |
+
+下限来自 `ceil(1024 × 6.4 / 32) = 205`。DP 若每轮只能跑一条请求的一个分块，尾块 2.4K 剩下的预算无法再用，每路就要 256 轮。实际应对照调度日志里的每轮新增量。
+
+命中跳过了前缀的投影和前缀内部的 Attention。新增 Q 仍要访问历史。对稠密因果 Attention，剩余查询与键的有效配对占比约为 `1 − 0.95² = 9.75%`。DSA 还要做索引和稀疏选择，不能把这个比例当作它的耗时预测。
+
+## 4. PCP 如何汇集新增 KV
+
+[![从交错切分到汇集，再按是否存在历史前缀选择直接写入或预取补写](/llm-inference/sglang/pcp/flow.png)](/llm-inference/sglang/pcp/flow.html)
+
+[打开交互流程图，点击节点查看代码](/llm-inference/sglang/pcp/flow.html) · [查看大图](/llm-inference/sglang/pcp/flow.png)
+
+交互图的源码锚点保留在 [699b344f](https://github.com/sgl-project/sglang/compare/699b344fc796b024ac3a96d2e6a167d23645d96d...131c841a002479b44e18df807712ef0e81bafe19)，已对照本文版本核查相关路径。图中上半部分展示当前批次的计算，下半部分展示启用 LayerSplit 后的历史依赖。预取可以提前发起，箭头表示读写依赖。
+
+1. **决定本批是否切分**。[入口判断](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/utils.py#L333)要求处于可并行的 extend 模式，启用 interleave，且新增 token 总数至少等于 CP 组大小。这里看的是本轮新增量。
+2. **按 token 交错分工**。各 rank 计算本地 Q 和压缩 KV。[模型层](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/models/deepseek_v2.py#L2833)拼合 latent KV 与 RoPE 分量，[DSA Indexer](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/dsa_npu_indexer.py#L1054)也汇集用于检索的 K。
+3. **AllGather 后恢复逻辑顺序**。[Interleave 策略](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/interleave.py#L310)先补齐物理长度，再执行 `attn_cp_all_gather_into_tensor`。例如两卡分别拿到 `[0,2,4]`、`[1,3,5]`，直接拼接得到 `[0,2,4,1,3,5]`，重排才得到 `[0,1,2,3,4,5]`。
+4. **写回和消费**。[Ascend 后端](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/attention/ascend_backend.py#L2608)按 `out_cache_loc` 写入新行，读取本层缓存供本地 Q 使用。普通复制池的历史已经在各卡上，95% 命中时单条只汇集约 6.4K 新行。组内装满五条时，汇集量回到约 32K。
+
+**AllGather 的范围是本轮新增行。** 如果另行设计成历史 KV 沿序列分片，每层先 AllGather 历史再算，就要额外搬运历史分片。两者都叫 AllGather KV，代价相差很大。
+
+### 4.1 DSA 一层里，Indexer 和 Attention 怎么配合
+
+**Indexer 决定看哪些位置，Attention 重新计算这些位置的权重，再聚合内容。** 两者各有查询投影和缓存，连接它们的是每条查询的 `topk_indices`。Indexer 的打分不会当作 Attention 的 softmax 权重。
+
+下图跟踪 Ascend DeepSeek V3.2 类模型一次实际运行 Indexer 的非量化 PCP 前向。图中按[模型调用顺序](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/modules/deepseek_v2_attention_mla_npu.py#L562)排列，历史缓存的预取可以提前。
+
+~~~text
+本卡新增 hidden 行，位置 p
+  │
+  ├─ 主分支 → 本地 Q_nope、Q_rope ───────────────────────┐
+  │          latent KV、K_rope → AllGather 新行 ① ───────┤
+  │                                                     │ 暂存
+  └─ Indexer → 本地 Q_idx、各头权重 w                     │
+               K_idx → AllGather 新行 ②                  │
+                        ↓                               │
+               写 Index K 池，读出历史和新行              │
+                        ↓                               │
+               Lightning Indexer                        │
+               对每条本地 Q_idx 选 top-k                 │
+                        ↓                               ↓
+               topk_indices              写入并读取主 KV 池
+                        │                        ↓
+                        └───────→ Sparse Flash Attention
+                                  用本地 Q 访问选中位置
+                                                 ↓
+                                    V 上投影 → 输出投影
+~~~
+
+**第一步，确定每条 Q 能看到哪些位置。** [prepare_dsa_cp_metadata](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/attention/ascend_backend.py#L2245)为每条本地查询选择所属请求的页表行，把有效 KV 长度设为该请求中位置 `p + 1`。例如 CP2、已有 4 行历史、新增位置 4～7，rank 0 处理位置 4、6，可见长度分别是 5、7。即使位置 7 的新 KV 已经汇集，位置 6 也不能选它。两个算子共用这份因果边界。
+
+**第二步，Indexer 做检索。** [Index K 汇集](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/dsa_npu_indexer.py#L1054)后按缓存位置写入 Index K 池。[Lightning Indexer](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/dsa_npu_indexer.py#L1472)用本地 `Q_idx`、各头权重、可见范围内的 Index K 和页表计算候选。忽略缩放时，[参考打分公式](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/utils.py#L669)可写为：
+
+~~~text
+score(i,j) = Σ_h w(i,h) × ReLU(Q_idx(i,h) · K_idx(j))
+I(i)       = TopK(score(i,j)) 的位置集合，j 仅取同请求的可见位置
+~~~
+
+每行 Q 已经能访问完整候选范围，因而同一 CP 组内无需再合并各卡的 top-k。若模型某层配置了 [skip_topk](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/modules/deepseek_v2_attention_mla_npu.py#L567)，可复用前一层的索引，不能把两次汇集机械地乘以总层数。
+
+**第三步，主 Attention 算输出。** [do_cp_balance_attn](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/attention/ascend_backend.py#L2357)直接消费本地 top-k。以非量化 [npu_sparse_flash_attention](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/attention/ascend_backend.py#L2414) 为例，`sparse_indices` 指定位置，`block_table` 映射物理页。MLA 吸收投影后，同一份压缩向量 `k_nope` 同时传给 key 和 value，RoPE 分量另传。内核在选中位置上重新打分、归一化并聚合，再由[模型层](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/modules/deepseek_v2_attention_mla_npu.py#L994)完成 V 上投影和输出投影。每条 Q 的候选都在本卡可见，PCP 此处无需跨卡合并 LSE。
+
+### 4.2 两份缓存分别传了多少
+
+沿用 128K、95% 命中、PCP8 的单请求例子。假设本层运行 Indexer，两份缓存都按 BF16 传输，每卡新增约 0.8K 查询。下表按每卡接收其余七卡的数据量估算，忽略补齐和元数据。
+
+| 每层每卡 | Indexer | 主 Attention |
+| --- | ---: | ---: |
+| 每个位置的缓存 | 128 维 Index K | 512 维 latent + 64 维 RoPE |
+| 每行字节数 | 256 B | 1152 B |
+| 汇集 6.4K 新行，接收量 | 1.4 MiB | 6.3 MiB |
+| 复制池额外接收历史 | 0 | 0 |
+| 若序列分片并汇集全部 121.6K 历史 | 26.6 MiB | 119.7 MiB |
+| 若 LayerSplit 广播 1024K 全池，按八卡平均 | 224 MiB | 1008 MiB |
+
+第 5、6 节的 1408 B 是两份缓存之和。LayerSplit 的[预取入口](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/utils.py#L481)分别处理 KV 和 Index K，二者各有独立的就绪状态与补写条件。比如 [Index K 有独立量化 scale 时](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/dsa_cache_layer_split.py#L548)，远端直接补写路径受限，不能根据主 KV 成功补写就推断 Index K 也跳过广播。
+
+**top-k 减少的是主 Attention 每条 Q 参与计算的位置数。** 当前路径在选出 top-k 前就已汇集新增主 KV，历史预取也可能已经发起。把 top-k 减半，不能据此把上表的通信量减半。
+
+## 5. LayerSplit 如何降低常驻显存
+
+[按层分配函数](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/cp/utils.py#L229)把连续的缓存层分配给各 rank。每卡为自己负责的层保存常驻缓存，另留一层可复用的临时缓冲区（scratch）。所有 rank 仍参与每层计算。这与流水线并行按层分配模型计算的做法不同。
+
+~~~text
+假设 4 层、CP2               rank 0                 rank 1
+常驻层                      L0、L1                 L2、L3
+本轮计算 L1                 本层 owner              远端读者
+                               │
+有历史时                     L1 历史 ── Broadcast ──→ scratch
+                               ↓                       ↓
+本轮 AllGather 新行 ───────→ 常驻池补写             scratch 补写
+                               ↓                       ↓
+                            本地 Q0 计算             本地 Q1 计算
+进入 L2                     远端读者                 本层 owner
+~~~
+
+### 5.1 何时需要广播
+
+| 本批条件 | owner 与远端 rank 的动作 |
+| --- | --- |
+| 所有请求的前缀长度都已知且为零 | 标记 `cp_gathered_full`。布局支持时，直接用新增行填充常驻池和远端 scratch，跳过历史预取 |
+| 有前缀，下一层预取已发起或已有副本 | 标记 `cp_gathered_chunk`。等历史就绪，再按物理位置补写本轮新行 |
+| 缺少有效副本或不支持远端写入 | owner 写入，远端在读取时按需同步广播。combined KV 或 FIA NZ 布局无法走上述直接写入路径 |
+
+对应代码为[下一层预取](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/utils.py#L437)、[写入条件](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/dsa_cache_layer_split.py#L423)和[广播与同步兜底](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/layer_split_mixin.py#L120)。KV 和 Index K 各有自己的缓冲区与就绪状态。
+
+**冷请求也可能有历史。** 把一条 128K 请求分为四个 32K chunk，进入每轮时已有的长度依次为 0、32K、64K、96K。只有第一轮天然满足无前缀条件。混合批中即使只有一条带历史，也不能按全批无前缀处理。
+
+### 5.2 为什么命中率高，广播仍然很大
+
+[预取代码](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/utils.py#L459)在 Radix Cache 开启时将 `used_bound` 设为 `None`。[NPU 分片池](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/hardware_backend/npu/dsa_cache_layer_split.py#L236)把它解释为完整物理池容量。共享页可能分散在不同位置，逻辑长度 121.6K 无法保证所有有效页都落在物理池的前 121.6K。关闭 Radix 后可根据实际前缀页推导行上界，此时也要重新评估跨请求的复用损失。
+
+下面用一个简化布局估算。每层每个 token 含 512 维 latent、64 维 RoPE、128 维 Index K，统一按 BF16 算，共 1408 字节。实际请替换成模型的缓存维度和数据类型，并计入量化元数据、对齐和额外缓冲。
+
+| 128K 容量，假设 61 个同尺寸缓存层 | 每卡预算 | 每卡缓存显存 |
+| --- | --- | --- |
+| DP8 或全层复制的 PCP8 | 61 层 | 10.48 GiB |
+| PCP8 + LayerSplit | 最多 8 层常驻 + 1 层临时 | 1.55 GiB |
+
+相同容量下，这部分预算下降约 85%。若框架把释放的空间继续分配给更大的 KV 池，实际表现可能是可容纳的 token 增多，同时全池广播也变大。这里没有计算权重、激活或其他工作区。
+
+### 5.3 调整命中率和池容量
+
+固定单条 128K 请求，观察首次调度，最多新增 32K。条形图以所选容量为满刻度，展示**单层逻辑数据量**。第一行是汇集后的新增总量，第二行是有效历史作对照，第三行按启用 Radix 且需要一次全池预取计算。
+
+<PcpBudget />
+
+下方的每卡接收量包含新增和历史两部分。按八卡均摊，每卡平均接收相应逻辑数据量的 7/8。序列分片按只汇集有效历史估算，忽略补齐。第 6 节拆解这笔通信。
+
+默认 95% 命中、1024K 池时，新行约 8.8 MiB，有效前缀约 167.2 MiB，全池广播约 1408 MiB。若每层各广播一遍 KV 和 Index K，按 61 层、8 卡平均，每卡作为非 owner 的逻辑接收量约为 `61 × 7/8 × 1408 MiB = 73.39 GiB`。这是**一批一次前向**的条件估算，不能再乘批内请求数。实际链路流量和等待时间取决于集合通信算法、拓扑与重叠程度。
+
+同一布局下，普通 PCP8 满批新增 32K 对应 44 MiB，每卡已有其中 1/8，平均还需接收 38.5 MiB。LayerSplit 仍需这部分新增通信。评估时应分别观察 AllGather 和 Broadcast。
+
+## 6. 每卡能否只保存自己算出的 KV
+
+**可以。** 把第 4 节的 AllGather 结果只用作本层 Attention 的临时输入，常驻池只写本卡负责的行，就能消除跨卡副本。难点在下一轮：同一段前缀可能以不同的请求顺序、不同的分块边界再次进入计算，系统必须能找到每行历史 KV。
+
+### 6.1 首次写入与下一轮读取
+
+以 PCP8 的一个 32K chunk 为例。假设每卡计算的行就归本卡存储，按原始位置记录映射，并采用 Partial Q + Full KV。
+
+~~~text
+首次 32K，无历史
+  每卡投影 4K 行 → 本地 Q ──────────────────┐
+                └→ 本地 KV ┬→ 常驻池只写 4K  │
+                           └→ AllGather 32K ─┴→ Attention
+                                                ↓
+                                          复用临时区
+
+下一轮 32K，已有 32K 历史
+  每卡历史 4K ────────────→ AllGather 历史 32K ─┐
+  每卡新增 4K ─┬→ 追加到常驻池，每卡累计 8K      ├→ 可见 KV 64K
+               └────────→ AllGather 新增 32K ──┘       ↓
+  每卡本地 Q 4K ───────────────────────────────→ Attention
+~~~
+
+首轮与复制池汇集相同数量的新行。第二轮开始，复制池能直接读历史，序列分片需要找回其他卡保存的部分。即使没有跨请求命中，分块预填充也会产生这笔通信。
+
+### 6.2 计算归属和存储归属何时不一致
+
+假设 CP2 的同一条请求 B 第一次排在批首，B0 由 rank 0 计算。第二次 B 前面拼了一条新增 5 行的 A，按批内下标交错时，B0 的计算位置就会落到 rank 1。命中缓存时 B0 甚至不会参与新一轮投影。**不能用本轮计算下标推断历史 KV 的位置。**
+
+| 设计 | 写入规则 | 读取共享前缀时需要什么 |
+| --- | --- | --- |
+| 计算卡直接持久化 | 本卡产生的 KV 在本卡保存 | 缓存条目记录原写入卡和本地地址，或改用跨批次稳定的分配规则 |
+| SGLang 按页分片 | 按物理页归属保留行，可从汇集后的新 KV 中选取 | 按页表找到各卡持有的历史页，汇集到本层临时区 |
+| LayerSplit | 本层 owner 保存所有行 | 按层找到 owner，广播历史并补写新行 |
+
+例如 CP8、页长 64，一条对齐的完整新页按 Interleave 分给八卡计算，每卡产生 8 行。如果整页只归一张卡，写入卡还需获得其他七卡的 56 行。第 4 节的 AllGather 已经提供这些数据。上游[分片池的写入与预取](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/mem_cache/page_interleave_pool.py#L17)将历史页提前一层汇集，新行在当前计算流填入，双缓冲交替使用。
+
+### 6.3 95% 命中时，节省多少显存、多收多少数据
+
+沿用第 5 节的 61 层、1408 字节示例。单条 128K 请求有 121.6K 历史和 6.4K 新行。序列均匀分片时，每卡已存 15.2K 历史，本次再写 0.8K。下表的常驻量按这条请求全部写完后计算，不含临时区。接收量按单层、每卡平均计算。
+
+| 布局 | 每卡常驻 KV | 接收新增 KV | 额外接收历史 |
+| --- | ---: | ---: | ---: |
+| PCP8 复制池 | 10.48 GiB | 7.7 MiB | 0 |
+| 序列八等分，按需汇集 | 1.31 GiB | 7.7 MiB | 146.3 MiB |
+| LayerSplit，按 1024K 池广播 | 平均 1.31 GiB | 7.7 MiB | 平均 1232 MiB |
+
+历史按需汇集的理想接收量是 `121.6 × 1.375 × 7/8 = 146.3 MiB`。全池广播时 owner 无需接收自己的数据，其余七卡各接收 1408 MiB。**差距来自传输范围**。如果两种方案都只传有效历史，平均逻辑接收量相同，实际耗时还取决于通信拓扑、负载和预取重叠。
+
+两种分片的平均常驻量相同，峰值显存还要看每卡实际负责的层数、页对齐、历史临时区和双缓冲大小。多请求共享同一前缀时，常驻物理页可以复用，通信仍受第 2.1 节的批内补齐规则影响。上述 BF16 数字用于比较布局，不能当作 CUDA FP8 页分片的实测值。
+
+### 6.4 DSA 只保留本卡 KV 时，如何得到正确的 top-k
+
+如果直接把第 4 节的两份缓存都切成八份，任一卡的 Indexer 都只能看到部分候选。假设全局只选两个位置，卡 A 的最高分是 10、9，卡 B 是 8、7。每卡各取一个会选出 10、8，正确结果是 10、9。之后再合并 Attention 输出也无法找回已经漏掉的位置。
+
+有两种值得验证的实现，以下是设计推演，未作为本文 Ascend 后端的现有开关。
+
+1. **复制 Index K，只分片主 KV。** 本地检索仍覆盖完整历史。拿到 top-k 后，把本卡所有查询选中的位置按请求、物理页和 owner 分组去重，交换请求索引，再由 owner 返回压缩 KV。可用变长 All-to-All 或配对收发，接收端需要重建索引到临时区的映射。按上表的布局，常驻量为每位置 `256 + 1152/8 = 400 B`，约为复制池的 28.4%。代价是访问主 KV 依赖检索完成，削弱了提前预取的机会。
+2. **Index K 与主 KV 一起分片。** 将同一条查询的 `Q_idx`、头权重及因果边界发送到各分片。每卡从自己的可见位置取最多 k 个候选，返回分数与全局位置。查询所属卡合并候选、按一致规则处理同分，得到全局 top-k。接下来可按选中位置取回主 KV，或将主 Q 和选中集合发给各 owner 做局部 Attention，再按下一节的 LSE 方法归并。
+
+第二种方案还需要能返回候选**分数**的检索内核或额外打分步骤。现有 [PCP Indexer 封装](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/layers/attention/dsa/dsa_npu_indexer.py#L1486)只把位置传给下一步，无法从各分片的位置列表直接比较分数。
+
+共享前缀压测时，建议记录**本卡所有查询选中历史页的并集占比**。例如每条 Q 只选 2048 个位置，数百条 Q 的并集仍可能覆盖大部分历史页。若覆盖率高，按需交换节省的字节有限，还要承担索引交换和等待。若覆盖率低且热点集中，可以先验证复制 Index K、按需取主 KV 的方案。
+
+### 6.5 何时改用 Ring Attention 或传 Q
+
+按页分片后再聚合历史，仍属于 Partial Q + Full KV。表中最后两种走局部 KV 的计算路线，用于算法对照。三者均不作为本文 Ascend DSA 配置的可切换选项。
+
+| 方案 | 数据流 | 适用条件与主要代价 |
+| --- | --- | --- |
+| DP8 | 请求分流 → 本地读历史 → 本地算 Q | 热请求多、路由均衡、每路能保住前缀。要承担重复预热和局部驱逐 |
+| PCP8 全层复制 | 切 Q → AllGather 新 KV → 本地读历史 | 长请求延迟敏感，或 DP 负载明显倾斜。每卡仍要放下完整缓存 |
+| PCP8 + LayerSplit | 按层保存 → 预取历史 → 补写新行 | 容量限制并发，广播可充分重叠。长热前缀配大池要先量广播 |
+| 按页分片 + AllGather 历史 KV | 汇集本批所需前缀页 → 结合新行做 Attention | 已有成熟的整段计算内核，历史不长且临时空间足够。长前缀反复汇集成本高 |
+| Ring Attention（传 KV） | Q 留本地 → 邻卡逐块传 KV → 在线合并 | 希望限制峰值暂存，块计算能覆盖点对点收发。完整遍历仍需传递远端历史块 |
+| 固定 KV，传 Q | AllGather Q → 分片算局部结果 → 归并给 Q 所属卡 | 历史很长、Q 很短，且 Q 和输出实际字节数远小于历史 KV。要有高效的分布式归并内核 |
+
+**固定 KV 如何合并结果？** 对同一个查询，各卡计算局部归一化输出 `Oᵢ` 和局部 log-sum-exp `Lᵢ`。先做 AllReduce(MAX) 得到 `m = max Lᵢ`，再把 `exp(Lᵢ − m) × Oᵢ` 和 `exp(Lᵢ − m)` 一起做 ReduceScatter(SUM)，Q 所属卡用前者除以后者。全遮蔽分片权重置零，全局无有效键时单独处理。也可以让 Q 与累积状态沿环移动。直接平均局部输出会丢失 softmax 的权重。
+
+比较时应使用实际 head 数、维度和精度。MLA 的 KV 已压缩，多头 Q 与输出可能很宽。DSA 还需要跨分片确定正确的全局候选集合，局部各取一次 top-k 后直接合并 Attention 输出无法保证等价。
+
+## 7. 在 Ascend 上怎样验证选型
+
+按[参数约束](https://github.com/sgl-project/sglang/blob/131c841a002479b44e18df807712ef0e81bafe19/python/sglang/srt/arg_groups/model_hook.py#L463)，本例的 LayerSplit 用于 PD 分离的 Prefill worker。NPU 这条分支要求 Mooncake，Decode 端不启用该开关。以下为已有服务配置上的相关参数片段，模型、TP 拓扑和 PD 地址需另外配置。
+
+~~~bash
+--disaggregation-mode prefill \
+--disaggregation-transfer-backend mooncake \
+--enable-prefill-cp \
+--cp-strategy interleave \
+--attn-cp-size 8 \
+--enable-dsa-cache-layer-split
+~~~
+
+普通 PCP8 对照组去掉最后一行开关。DP8 组按独立 Attention 缓存域配置，确认没有同时启用 PCP。不要仅凭启动参数推断实际每卡 chunk，先从调度日志核对组内新增量。
+
+1. **固定工作负载**。先测单条冷 128K 的首字延迟，再分别完成各缓存域预热。构造 1024 个不同后缀，固定输出长度、并发、到达率与路由。检查实际 token 命中率，避免重复发送完全相同的 128K。
+2. **固定池容量测通信**。先让三组采用相同可用 token 容量，记录每轮新增量、排队时间、P50/P99 TTFT、请求吞吐和新增 token/s。单独统计 PD 传输耗时，避免把 Decode 端排队归给 PCP。
+3. **固定显存预算测容量**。允许各组调整池大小，观察并发上限、驱逐和重算。用 HCCL 时间线区分新增 AllGather、历史 Broadcast 和读时等待，重点看未能被计算覆盖的时间。
+4. **依据瓶颈决定**。DP8 已能稳定命中且吞吐更高时，保留 DP8。若单条长请求排队或分块时间超标，测 PCP8。若复制池频繁驱逐，再看 LayerSplit 增加的有效并发能否抵消广播等待。
+
+延伸阅读：[Radix Cache 如何命中与驱逐](/llm-inference/sglang/radix/) · [SGLang on Ascend 常用命令](/llm-inference/sglang/ascend-commands/)

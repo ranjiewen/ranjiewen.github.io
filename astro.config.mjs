@@ -17,7 +17,14 @@ export default defineConfig({site:'https://ranjiewen.github.io',integrations:[st
      items: [
        section('硬件架构', 'ascend-npu/architecture'),
        section('HCCL', 'ascend-npu/hccl'),
-       section('经典算子', 'ascend-npu/classic-operators'),
+       {
+         label: '经典算子',
+         collapsed: true,
+         items: [
+           { autogenerate: { directory: 'ascend-npu/classic-operators' } },
+           { label: 'DeepGEMM MegaMoE · 源码深度解析', link: '/ascend-npu/deepgemm-megamoe/' },
+         ],
+       },
      ],
    },
    section('Engineering'),
