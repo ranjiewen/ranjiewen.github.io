@@ -1,0 +1,656 @@
+<!DOCTYPE html><html lang="zh-CN" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>昇腾 NPU 架构 3510 深度解析：AIC/AIV 分核、Regbase 与 SIMT | Ranjiewen</title><link rel="canonical" href="https://ranjiewen.github.io/ascend-npu/architecture/npu-3510/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="昇腾 NPU 架构 3510 深度解析：AIC/AIV 分核、Regbase 与 SIMT"/><meta property="og:type" content="article"/><meta property="og:url" content="https://ranjiewen.github.io/ascend-npu/architecture/npu-3510/"/><meta property="og:locale" content="zh-CN"/><meta property="og:site_name" content="Ranjiewen"/><meta name="twitter:card" content="summary_large_image"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/common.fEyCuzI5.css"><script type="module" src="/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>跳转到内容</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Ranjiewen</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;搜索&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="搜索" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>搜索</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="搜索" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>取消</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.DHozVTZK.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="主要" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>菜单</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0n2wnbt" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/archives/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>文章归档</span></a></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>LLM Inference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>sglang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/ascend-commands/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SGLang · Ascend 常用命令</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/kda-replayssm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>KDA 与 Lazy ReplaySSM</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/pcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SGLang · PCP 与共享前缀</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/radix/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SGLang · Radix Cache 与 Mamba</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>deepinfer</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/ascend-build-info/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ascend 源码编译安装记录</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/ascend950dt-quantization-operators/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ascend 950DT 量化与算子实现</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/cache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepInfer · DeepInfer 的环形状态缓存</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Kernel Optimization</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>ascend-c</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ascend C 编程入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/double/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Ascend C · Ascend C 双缓冲的收益边界</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>cce</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CCE 算子开发指南</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/rms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>CCE · Matmul + RMSNorm 的分核选择</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>tilelang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/design/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>TileLang 目标架构</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>TileLang 算子开发指南</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/ub/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>TileLang · TileLang 在 Ascend 950 上的 UB 流水设计</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>triton</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Triton Ascend 入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/repositories/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Triton 算子地图与 Ascend 迁移</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-simt/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾 950 SIMT 编译链</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/mask/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Triton · Triton 尾块的掩码与归约</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Ascend NPU</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>硬件架构</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/cube/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>硬件架构 · Cube 与 Vector 如何重叠执行？</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/dcache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DCache 一致性与访存优化</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/npu-3510/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>NPU 3510 · 架构规格与迁移要点</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/ub-bank-conflict/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>UB Bank 冲突与 Padding</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>HCCL</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/hccl/comm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>HCCL · 如何测量通信掩盖率</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>经典算子</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/classic-operators/megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MegaMoE · 通算融合算子</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/deepgemm-megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DeepGEMM MegaMoE · 源码深度解析</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Engineering</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="12"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>benchmark</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="13"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/engineering/benchmark/bench/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Benchmark · 把首次编译移出稳态测量</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Others</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="14"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>papers</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="15"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/others/papers/notes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>论文阅读 · 读系统论文时的三个问题</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/about/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>关于我</span></a></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>本页内容<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-一个-ai-core三个独立处理器" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. 一个 AI Core，三个独立处理器</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-计算单元" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 计算单元</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#21-cubeaic-内" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.1 Cube（AIC 内）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#22-vectoraiv-内regbase" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.2 Vector（AIV 内，Regbase）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#23-scalar每核一个" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.3 Scalar（每核一个）</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-存储层次" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. 存储层次</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#31-容量与对齐" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.1 容量与对齐</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#32-ub-到底能用多少" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.2 UB 到底能用多少</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#33-数据通路带宽" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.3 数据通路带宽</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#34-分形格式l0a-从-zz-改为-nz" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.4 分形格式：L0A 从 ZZ 改为 NZ</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-regbase寄存器成为一等公民" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. Regbase：寄存器成为一等公民</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-ub-的-bank-结构与冲突" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. UB 的 bank 结构与冲突</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-simtnpu-上的-gpu-式编程" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. SIMT：NPU 上的 GPU 式编程</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#7-搬运与-fixpipe" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>7. 搬运与 Fixpipe</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#71-对齐要求" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.1 对齐要求</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#72-mte-硬通道与-loop-模式" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.2 MTE 硬通道与 Loop 模式</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#73-fixpipe-随路加速" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.3 Fixpipe 随路加速</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#8-指令队列深度" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>8. 指令队列深度</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#9-同步与核间通信" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>9. 同步与核间通信</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#91-ssbuffer-核间通信" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>9.1 SSBuffer 核间通信</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#92-核内同步setflagwaitflag--mutex" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>9.2 核内同步：SetFlag/WaitFlag + Mutex</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#93-核间同步四种模式" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>9.3 核间同步：四种模式</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#10-约束与迁移清单" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>10. 约束与迁移清单</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#11-小结" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>11. 小结</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#参考" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>参考</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">本页内容</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-一个-ai-core三个独立处理器" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. 一个 AI Core，三个独立处理器</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-计算单元" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 计算单元</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#21-cubeaic-内" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.1 Cube（AIC 内）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#22-vectoraiv-内regbase" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.2 Vector（AIV 内，Regbase）</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#23-scalar每核一个" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.3 Scalar（每核一个）</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-存储层次" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. 存储层次</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#31-容量与对齐" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.1 容量与对齐</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#32-ub-到底能用多少" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.2 UB 到底能用多少</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#33-数据通路带宽" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.3 数据通路带宽</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#34-分形格式l0a-从-zz-改为-nz" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>3.4 分形格式：L0A 从 ZZ 改为 NZ</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-regbase寄存器成为一等公民" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. Regbase：寄存器成为一等公民</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-ub-的-bank-结构与冲突" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. UB 的 bank 结构与冲突</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-simtnpu-上的-gpu-式编程" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. SIMT：NPU 上的 GPU 式编程</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#7-搬运与-fixpipe" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>7. 搬运与 Fixpipe</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#71-对齐要求" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.1 对齐要求</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#72-mte-硬通道与-loop-模式" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.2 MTE 硬通道与 Loop 模式</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#73-fixpipe-随路加速" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.3 Fixpipe 随路加速</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#8-指令队列深度" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>8. 指令队列深度</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#9-同步与核间通信" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>9. 同步与核间通信</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#91-ssbuffer-核间通信" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>9.1 SSBuffer 核间通信</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#92-核内同步setflagwaitflag--mutex" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>9.2 核内同步：SetFlag/WaitFlag + Mutex</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#93-核间同步四种模式" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>9.3 核间同步：四种模式</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#10-约束与迁移清单" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>10. 约束与迁移清单</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#11-小结" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>11. 小结</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#参考" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>参考</span></a></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="zh-CN" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>昇腾 NPU 架构 3510 深度解析：AIC/AIV 分核、Regbase 与 SIMT</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>2026-12-28 · 硬件架构 · Ascend 950PR/950DT</p>
+<p><code dir="auto">__NPU_ARCH__ = 3510</code> 对应 <strong>Ascend 950PR &amp; 950DT 系列产品</strong>。这一代把 AI Core 从“Cube 与 Vector 同核部署”拆成 <strong>AIC（矩阵）与 AIV（向量）两个独立的核</strong>，配比 1:2；Vector 侧从 2201 的 Membase 切换到 <strong>Regbase 架构</strong>，数据直接在寄存器中流转；同时引入 <strong>SIMT 硬件单元</strong>，把 GPU 式的多线程编程模型带进 NPU。本文依据官方架构规格、SIMD API 文档与硬件约束文档，整理成一份开发视角的速查手册。</p>
+<p>可结合<a href="/ascend-npu/architecture/cube/">Cube 与 Vector 如何重叠执行</a>和<a href="/kernel-optimization/tilelang/ub/">TileLang 在 Ascend 950 上的 UB 流水设计</a>阅读：前者讲流水思想，本文补齐它脚下的硬件规格。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="1-一个-ai-core三个独立处理器">1. 一个 AI Core，三个独立处理器</h2><a class="sl-anchor-link" href="#1-一个-ai-core三个独立处理器"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “1. 一个 AI Core，三个独立处理器”</span></a></div>
+<p>3510 的 AI Core 内部是 <strong>1 个 AIC + 2 个 AIV</strong>，三个核各有自己的 Scalar 单元，能独立加载自己的代码段。DeepGEMM-Ascend 的 <a href="/ascend-npu/classic-operators/megamoe/">MegaMoE</a> 固定按 32 AIC / 64 AIV 编排，就是按这个 1:2 配比组织的。</p>
+<p>与 2201 相比，数据通路做了一次大手术：</p>
+<ul>
+<li><strong>新增通路</strong>：L0C Buffer → UB、UB ↔ L1 Buffer（AIV 侧新增 UB 与 L1 之间的硬通道）。</li>
+<li><strong>删除通路</strong>：GM → L0A/L0B Buffer（原直接搬运必须拆成 GM → L1 → L0A/L0B）；L1 Buffer → GM（需经 L0C 或 UB 绕行）。</li>
+<li><strong>新增 SSBuffer</strong>：AIC 与 AIV 的核间通信改走 SSBuffer；2201 架构中核间通信通过 GM 完成。</li>
+<li><strong>新增 SIMD Register File</strong>：SIMD 程序中数据从 UB 搬入寄存器计算，中间结果无需传回 UB。</li>
+<li><strong>新增 SIMT 硬件单元</strong>：SIMT DCache、Warp Scheduler、SIMT Register File。</li>
+</ul>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.w36nc.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">GM</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">│ MTE2 ▼   ▲ MTE3（GM↔UB 支持 Loop 模式：Normal / Compact）</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">▼</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">UB 256KB ── MTE1 ▼ / MTE3 ▲ ──► L1 512KB（AIV 新增 UB↔L1 硬通道）</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">│</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">▼</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">SIMD Register File（Regbase：数据进寄存器算，中间结果不必回 UB）</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">AIC 侧：L1 ──MTE1──► L0A / L0B（各 64KB，512B 对齐）</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">L0A × L0B ──Cube──► L0C（256KB）</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">L0C ──FixPipe──► UB / L1 / GM（随路量化、ReLU、NZ2ND）</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">核间：AIC ◄──SSBuffer──► AIV0 / AIV1</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="GM│ MTE2 ▼   ▲ MTE3（GM↔UB 支持 Loop 模式：Normal / Compact）▼UB 256KB ── MTE1 ▼ / MTE3 ▲ ──► L1 512KB（AIV 新增 UB↔L1 硬通道）│▼SIMD Register File（Regbase：数据进寄存器算，中间结果不必回 UB）AIC 侧：L1 ──MTE1──► L0A / L0B（各 64KB，512B 对齐）        L0A × L0B ──Cube──► L0C（256KB）        L0C ──FixPipe──► UB / L1 / GM（随路量化、ReLU、NZ2ND）核间：AIC ◄──SSBuffer──► AIV0 / AIV1"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="2-计算单元">2. 计算单元</h2><a class="sl-anchor-link" href="#2-计算单元"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2. 计算单元”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="21-cubeaic-内">2.1 Cube（AIC 内）</h3><a class="sl-anchor-link" href="#21-cubeaic-内"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.1 Cube（AIC 内）”</span></a></div>
+<ul>
+<li>支持数据类型：<strong>FP32 / FP16 / BF16 / HiF8 / FP8_E4M3 / FP8_E5M2 / U8 / S8</strong>。<strong>不支持 int4b_t</strong>，搬运和计算都不支持，需先转 INT8 或改用 <code dir="auto">fp4x2_e2m1_t</code> / <code dir="auto">fp4x2_e1m2_t</code> 搬运。</li>
+<li>算力规格：FP16 一拍完成 <strong>16×16 与 16×16</strong> 矩阵乘；INT8 一拍完成 <strong>16×32 与 32×16</strong> 矩阵乘。</li>
+<li>可访问存储单元：L0A（左矩阵）、L0B（右矩阵）、L0C（结果与中间结果）。</li>
+<li>float 算力只有 half 的 <strong>1/16</strong>（2201 是 1/4），建议使用 HF32 特性，算力可回到 half 的 1/2。</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="22-vectoraiv-内regbase">2.2 Vector（AIV 内，Regbase）</h3><a class="sl-anchor-link" href="#22-vectoraiv-内regbase"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.2 Vector（AIV 内，Regbase）”</span></a></div>
+<ul>
+<li>支持数据类型：U8 / U16 / U32 / S8 / S16 / S32 / BF16 / FP16 / FP32。</li>
+<li>每拍处理 <strong>256 字节</strong>。</li>
+<li><strong>数据来源是 Register</strong>，不再直接消费 UB——这是 Regbase 架构的核心变化。</li>
+<li>掩码机制变化：高维切分接口传入的掩码值会被转化为 <strong>MaskReg</strong> 传入 Vector 计算单元；2201 中掩码从特殊的掩码寄存器中读取。</li>
+<li>硬件不支持 Subnormal 计算：<code dir="auto">Ln</code>、<code dir="auto">Exp</code>、<code dir="auto">Sqrt</code>、<code dir="auto">Rsqrt</code>、<code dir="auto">Reciprocal</code>、<code dir="auto">Div</code> 等接口需要 Subnormal 支持时，须配置 FTZ_FALSE 算法（软件仿真）。</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="23-scalar每核一个">2.3 Scalar（每核一个）</h3><a class="sl-anchor-link" href="#23-scalar每核一个"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.3 Scalar（每核一个）”</span></a></div>
+<p>支持 U16 / S16 / U32 / S32 / U64 / S64 / FP64。Regbase 架构中，<strong>Aux Scalar</strong> 单独处理 <code dir="auto">SIMD_VF</code> 函数内的 Scalar 计算，主 Scalar 单元处理函数外的部分——向量函数里的标量开销不再挤占主标量流水。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="3-存储层次">3. 存储层次</h2><a class="sl-anchor-link" href="#3-存储层次"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3. 存储层次”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="31-容量与对齐">3.1 容量与对齐</h3><a class="sl-anchor-link" href="#31-容量与对齐"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3.1 容量与对齐”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>存储单元</th>
+<th>容量</th>
+<th>对齐要求</th>
+<th>Kernel 侧常量</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Global Memory</td>
+<td>-</td>
+<td>1Byte</td>
+<td>-</td>
+</tr>
+<tr>
+<td><strong>UB</strong></td>
+<td>256KB</td>
+<td>32Byte</td>
+<td><code dir="auto">ASC_UB_SIZE = 248×1024 + BISHENG_VF_STACK + ASC_UB_RESERVE</code></td>
+</tr>
+<tr>
+<td><strong>L1 Buffer</strong></td>
+<td>512KB</td>
+<td>32Byte</td>
+<td><code dir="auto">ASC_L1_SIZE = 512 * 1024</code></td>
+</tr>
+<tr>
+<td><strong>L0A Buffer</strong></td>
+<td>64KB</td>
+<td>512Byte</td>
+<td><code dir="auto">ASC_L0A_SIZE = 64 * 1024</code></td>
+</tr>
+<tr>
+<td><strong>L0B Buffer</strong></td>
+<td>64KB</td>
+<td>512Byte</td>
+<td><code dir="auto">ASC_L0B_SIZE = 64 * 1024</code></td>
+</tr>
+<tr>
+<td><strong>L0C Buffer</strong></td>
+<td>256KB</td>
+<td>64Byte（Mmad 计算时 1024Byte）</td>
+<td><code dir="auto">ASC_L0C_SIZE = 256 * 1024</code></td>
+</tr>
+<tr>
+<td>BiasTable Buffer</td>
+<td>4KB</td>
+<td>64Byte</td>
+<td><code dir="auto">ASC_BT_SIZE = 4 * 1024</code></td>
+</tr>
+<tr>
+<td>Fixpipe Buffer</td>
+<td>4KB</td>
+<td>64Byte（ReLU 场景；quant 场景 128Byte）</td>
+<td>-</td>
+</tr>
+<tr>
+<td>SSBuffer</td>
+<td>-</td>
+<td>-</td>
+<td>新增，AIC/AIV 核间通信</td>
+</tr>
+</tbody>
+</table>
+<p>运行时可通过平台信息获取接口查询各存储单元实际大小，不要把上表硬编码进算子。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="32-ub-到底能用多少">3.2 UB 到底能用多少</h3><a class="sl-anchor-link" href="#32-ub-到底能用多少"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3.2 UB 到底能用多少”</span></a></div>
+<p>UB 名义容量 256KB，默认可用只有 <strong>248KB</strong>；其余空间去向由编译选项和编程场景决定：</p>
+<ul>
+<li><code dir="auto">--cce-disable-vf-stack-reserved-ubuf</code>：释放 6KB SIMD VF 栈（<code dir="auto">BISHENG_VF_STACK = 6K</code>）。代价是编译器无法再用这块空间缓存寄存器溢出数据，需保证不发生溢出。</li>
+<li><code dir="auto">--cce-disable-asc-reserved-ubuf</code>：释放 2KB Ascend C API 预留（<code dir="auto">ASC_UB_RESERVE = 2K</code>）。代价是相应 API 不可用，调用即编译错误。</li>
+</ul>
+<p>由此得到两种场景的上限：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>可用 UB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>纯 SIMD，两个选项全开</td>
+<td><strong>256KB</strong>（248 + 6 + 2）</td>
+</tr>
+<tr>
+<td>SIMD + SIMT 混合编程</td>
+<td><strong>224KB</strong>（再扣 32KB~128KB 作 SIMT Data Cache）</td>
+</tr>
+</tbody>
+</table>
+<p>做<a href="/kernel-optimization/tilelang/ub/">UB 流水分级</a>预算时，混合场景应以 224KB 为基准，而不是名义 256KB。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="33-数据通路带宽">3.3 数据通路带宽</h3><a class="sl-anchor-link" href="#33-数据通路带宽"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3.3 数据通路带宽”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>源（SRC）</th>
+<th>目的（DST）</th>
+<th>流水</th>
+<th>带宽（Bytes/cycle）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 Buffer</td>
+<td>L0A Buffer</td>
+<td>PIPE_MTE1</td>
+<td>256</td>
+</tr>
+<tr>
+<td>L1 Buffer</td>
+<td>L0B Buffer</td>
+<td>PIPE_MTE1</td>
+<td>256</td>
+</tr>
+<tr>
+<td>L1 Buffer</td>
+<td>UB</td>
+<td>PIPE_MTE1</td>
+<td>128</td>
+</tr>
+<tr>
+<td>UB</td>
+<td>L1 Buffer</td>
+<td>PIPE_MTE3</td>
+<td>128</td>
+</tr>
+<tr>
+<td>L0C Buffer</td>
+<td>UB</td>
+<td>PIPE_FIX</td>
+<td>128</td>
+</tr>
+<tr>
+<td>L0C Buffer</td>
+<td>L1 Buffer</td>
+<td>PIPE_FIX</td>
+<td>128</td>
+</tr>
+</tbody>
+</table>
+<p>L1 → L0A/L0B 是唯一 256B/cycle 的通路；GM↔UB 与 UB→L1 都只有 128B/cycle。安排搬运顺序时，先用满 MTE1 的 L1→L0 带宽，再考虑 UB 侧的并发访问会不会撞 bank。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="34-分形格式l0a-从-zz-改为-nz">3.4 分形格式：L0A 从 ZZ 改为 NZ</h3><a class="sl-anchor-link" href="#34-分形格式l0a-从-zz-改为-nz"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3.4 分形格式：L0A 从 ZZ 改为 NZ”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>存储单元</th>
+<th>推荐分形</th>
+<th>与 2201 的差异</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L0A Buffer</td>
+<td><strong>FRACTAL_NZ</strong></td>
+<td>2201 为 ZZ，<strong>迁移必须改搬运逻辑</strong></td>
+</tr>
+<tr>
+<td>L0B Buffer</td>
+<td>FRACTAL_ZN</td>
+<td>不变</td>
+</tr>
+<tr>
+<td>L0C Buffer</td>
+<td>FRACTAL_NZ</td>
+<td>不变</td>
+</tr>
+<tr>
+<td>L1 Buffer</td>
+<td>FRACTAL_NZ</td>
+<td>不变，与 L0A 同为 NZ 可降低转换开销</td>
+</tr>
+</tbody>
+</table>
+<p>L0A 分形变更的两种典型迁移场景：</p>
+<ol>
+<li><strong>L0A 不复用</strong>（整块 A 矩阵一次 Mmad）：L1→L0A 搬运从 Nz→Zz 转换改为 Nz→Nz 直通。</li>
+<li><strong>L0A 复用</strong>（切 M 轴分两次 Mmad）：2201 上 Zz 分形在 M 轴连续，搬运逻辑与场景 1 相同；3510 上切 M 轴会导致矩阵不连续，<strong>必须拆分为两个 Nz 矩阵</strong>分别搬运。</li>
+</ol>
+<div class="sl-heading-wrapper level-h2"><h2 id="4-regbase寄存器成为一等公民">4. Regbase：寄存器成为一等公民</h2><a class="sl-anchor-link" href="#4-regbase寄存器成为一等公民"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4. Regbase：寄存器成为一等公民”</span></a></div>
+<p>2201 的 Membase 架构里，Vector 计算以 UB 为中心，中间结果要写回 UB 再读出。3510 切到 Regbase 后，数据从 UB 搬入 <strong>SIMD Register File</strong> 直接计算，<strong>中间结果可以不回 UB</strong>，在寄存器内继续算。</p>
+<p>寄存器规格：</p>
+<table>
+<thead>
+<tr>
+<th>寄存器</th>
+<th>大小</th>
+<th>数量上限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>矢量数据寄存器</td>
+<td>256B</td>
+<td>32</td>
+</tr>
+<tr>
+<td>掩码寄存器</td>
+<td>32B</td>
+<td>8</td>
+</tr>
+<tr>
+<td>地址寄存器</td>
+<td>4B</td>
+<td>8</td>
+</tr>
+<tr>
+<td>非对齐搬入寄存器</td>
+<td>32B</td>
+<td>4</td>
+</tr>
+<tr>
+<td>非对齐搬出寄存器</td>
+<td>32B</td>
+<td>4</td>
+</tr>
+</tbody>
+</table>
+<p>SIMD 视角下四类关键寄存器的用法：</p>
+<ul>
+<li><strong>RegTensor</strong>：存放矢量计算数据，位宽为 VL（Vector Length，256 字节）。</li>
+<li><strong>MaskReg</strong>：指示哪些元素参与计算，宽度为 VL/8。高维切分的掩码不再走特殊掩码寄存器，而是转成 MaskReg 显式传入。</li>
+<li><strong>AddrReg</strong>：地址偏移寄存器，用 <code dir="auto">CreateAddrReg</code> 初始化后放进循环，每层循环按设置的 stride 自增——循环地址计算不占 Scalar ALU。</li>
+<li><strong>UnalignRegForLoad / UnalignRegForStore</strong>：UB 与 RegTensor 之间非对齐连续访问的缓冲。读不对齐地址前先 <code dir="auto">LoadUnalignPre</code> 初始化，再 <code dir="auto">LoadUnalign</code>；写不对齐地址时先 <code dir="auto">StoreUnalign</code>，再 <code dir="auto">StoreUnalignPost</code> 后处理。支持 1Byte 对齐访问，首地址非对齐的连续访问性能与对齐场景基本一致。</li>
+</ul>
+<p>对开发者的影响：算子的中间数据链（比如逐元素缩放 → 激活 → 类型转换）可以整段留在寄存器里，只有首尾接触 UB。UB 预算因此可以更多留给流水缓冲。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="5-ub-的-bank-结构与冲突">5. UB 的 bank 结构与冲突</h2><a class="sl-anchor-link" href="#5-ub-的-bank-结构与冲突"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “5. UB 的 bank 结构与冲突”</span></a></div>
+<p>3510 的 UB 为 <strong>256KB = 8 个 bank group（BG0~BG7）× 每 group 2 个 bank × 每 bank 16KB</strong>（512 行 × 32B/行）。三代产品的结构对比：</p>
+<table>
+<thead>
+<tr>
+<th>架构</th>
+<th>总容量</th>
+<th>Bank Group 数</th>
+<th>每 Group Bank 数</th>
+<th>Bank 大小</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2201（Atlas A2/A3）</td>
+<td>192KB</td>
+<td>16</td>
+<td>3</td>
+<td>4KB（128 行 × 32B）</td>
+</tr>
+<tr>
+<td><strong>3510（950PR/950DT）</strong></td>
+<td><strong>256KB</strong></td>
+<td><strong>8</strong></td>
+<td><strong>2</strong></td>
+<td><strong>16KB（512 行 × 32B）</strong></td>
+</tr>
+<tr>
+<td>960DT</td>
+<td>384KB</td>
+<td>8</td>
+<td>4</td>
+<td>12KB（384 行 × 32B）</td>
+</tr>
+</tbody>
+</table>
+<p>单拍访问规则（与 2201 的关键差异）：<strong>同一个 bank group 单拍支持两次读操作，或者一次读 + 一次写；不支持同一个 bank group 单拍完成两次写操作。</strong></p>
+<p>冲突判定：</p>
+<ul>
+<li><strong>读写冲突</strong>：读操作和写操作同时尝试访问同一个 bank。</li>
+<li><strong>写写冲突</strong>：多个写操作同时尝试访问同一个 bank group。</li>
+<li><strong>读读冲突</strong>：两个读操作同时访问同一个 bank，或两个以上读操作同时访问同一个 bank group。</li>
+</ul>
+<p>bank group 数量减半意味着软件上更容易把两个高频地址落进同一 group，编写多缓冲错峰访问时要显式检查地址的 bank 归属。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="6-simtnpu-上的-gpu-式编程">6. SIMT：NPU 上的 GPU 式编程</h2><a class="sl-anchor-link" href="#6-simtnpu-上的-gpu-式编程"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6. SIMT：NPU 上的 GPU 式编程”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>SIMT 硬件单元</th>
+<th>规格</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SIMT DCache</td>
+<td>最大 128KB</td>
+<td>访问 GM 需经 SIMT DCache 中转；<strong>直接复用 UB 作为 cacheline</strong>，所有对外访存以 128B 为粒度</td>
+</tr>
+<tr>
+<td>Warp Scheduler</td>
+<td>每 AIV 4 个</td>
+<td>硬件多线程调度</td>
+</tr>
+<tr>
+<td>SIMT Register File</td>
+<td>总容量 128KB</td>
+<td>每 Thread 可用寄存器数与 Thread 数成反比</td>
+</tr>
+</tbody>
+</table>
+<p>SIMT Register File 的线程—寄存器映射：</p>
+<table>
+<thead>
+<tr>
+<th>Thread 数</th>
+<th>每 Thread 寄存器数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 ~ 256</td>
+<td>127</td>
+</tr>
+<tr>
+<td>257 ~ 512</td>
+<td>64</td>
+</tr>
+<tr>
+<td>513 ~ 1024</td>
+<td>32</td>
+</tr>
+<tr>
+<td>1025 ~ 2048</td>
+<td>16</td>
+</tr>
+</tbody>
+</table>
+<p>SIMT DCache 可配置范围 32KB~128KB，实际大小由 UB 扣除静态内存、动态内存和预留空间后确定——这就是 3.2 节混合编程场景下 UB 只剩 224KB 的原因。SIMT DCache 为直写（write-through）策略，写 GM 不留 Dirty 副本；<code dir="auto">asc_ldcg</code> / <code dir="auto">asc_stcg</code> 等接口可表达绕过意图。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="7-搬运与-fixpipe">7. 搬运与 Fixpipe</h2><a class="sl-anchor-link" href="#7-搬运与-fixpipe"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7. 搬运与 Fixpipe”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="71-对齐要求">7.1 对齐要求</h3><a class="sl-anchor-link" href="#71-对齐要求"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7.1 对齐要求”</span></a></div>
+<ul>
+<li>搬运到 UB 的数据大小按 <strong>DataBlock</strong> 对齐；其余存储单元必须按<strong>分形大小</strong>对齐。</li>
+<li>典型坑：L1 → L0A 时数据格式要从 NZ 转换为 ZN，搬运大小按分形对齐；<strong>L1 剩余空间不足 1 个分形时，硬件执行会直接异常</strong>。</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="72-mte-硬通道与-loop-模式">7.2 MTE 硬通道与 Loop 模式</h3><a class="sl-anchor-link" href="#72-mte-硬通道与-loop-模式"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7.2 MTE 硬通道与 Loop 模式”</span></a></div>
+<p>AIV 新增 UB ↔ L1 硬通道；GM ↔ UB 搬运新增 <strong>Loop 模式</strong>，每次循环可选 Normal 或 Compact（对应 <code dir="auto">DataCopyPad(ISASI)</code>）：</p>
+<ul>
+<li><strong>Normal 模式</strong>（多次 Repeat 搬多组数据块）：单块 32B 对齐则免 Padding；不对齐则在每个数据块后插 Padding 凑齐 32B。</li>
+<li><strong>Compact 模式</strong>（一次搬一组数据块）：整组总长 32B 对齐则免 Padding；不对齐只需在组尾补一次 Padding——省的是逐块补齐的搬运量。</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="73-fixpipe-随路加速">7.3 Fixpipe 随路加速</h3><a class="sl-anchor-link" href="#73-fixpipe-随路加速"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7.3 Fixpipe 随路加速”</span></a></div>
+<p>Fixpipe 位于 AIC 内部，配合 Cube 完成随路计算：</p>
+<ul>
+<li><strong>量化 / 反量化</strong>：S4 / S8 / S32 / FP16 / FP32 / FP8_E4M3 / HiF8 / BF16。</li>
+<li><strong>激活</strong>：ReLU、PReLU、Leaky ReLU。</li>
+<li><strong>格式转换</strong>：L0C Source 的 NZ2ND、NZ2DN 随路转换；Channel merge / split 调整分形大小，保证输出到 L1/GM 的分形满足诉求。</li>
+</ul>
+<p>Channel merge / split 细节：merge 支持 S8、U8、S4、U4（S8/U8 从 16×16 合并为 16×32，N 需为 16 的偶数倍；S4/U4 合并为 16×64，N 需为 64 的倍数）；split 仅支持 FP32（16×16 拆成 2 个 16×8）。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="8-指令队列深度">8. 指令队列深度</h2><a class="sl-anchor-link" href="#8-指令队列深度"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “8. 指令队列深度”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>指令序列</th>
+<th>AIC 核内深度</th>
+<th>AIV 核内深度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vector</td>
+<td>0</td>
+<td><strong>32</strong></td>
+</tr>
+<tr>
+<td>Cube</td>
+<td><strong>16</strong></td>
+<td>0</td>
+</tr>
+<tr>
+<td>MTE1</td>
+<td><strong>32</strong></td>
+<td>0</td>
+</tr>
+<tr>
+<td>MTE2</td>
+<td>16</td>
+<td>16</td>
+</tr>
+<tr>
+<td>MTE3</td>
+<td>0</td>
+<td>16</td>
+</tr>
+<tr>
+<td>FixPipe</td>
+<td><strong>32</strong></td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>任一队列达到深度上限时，Scalar 单元再向该队列发射指令会被阻塞，连带后续所有指令无法顺序发射，引发流水断流。AIC 侧 Cube 队列只有 16 深，密集发射 Mmad 时要留意 MTE1（32 深）喂得上、Cube 消化得了的平衡。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="9-同步与核间通信">9. 同步与核间通信</h2><a class="sl-anchor-link" href="#9-同步与核间通信"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “9. 同步与核间通信”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="91-ssbuffer-核间通信">9.1 SSBuffer 核间通信</h3><a class="sl-anchor-link" href="#91-ssbuffer-核间通信"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “9.1 SSBuffer 核间通信”</span></a></div>
+<p>架构支持 AIC:AIV 为 <strong>1:1 和 1:2</strong> 的核间通信，通过 SSBuffer 进行。2201 的同类通信走 GM，3510 走片上 SSBuffer——通信不再占用 GM 带宽，也不再有 GM 一致性问题。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="92-核内同步setflagwaitflag--mutex">9.2 核内同步：SetFlag/WaitFlag + Mutex</h3><a class="sl-anchor-link" href="#92-核内同步setflagwaitflag--mutex"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “9.2 核内同步：SetFlag/WaitFlag + Mutex”</span></a></div>
+<p>以“MTE2 从 GM 搬数据到 UB → Vector 计算 → MTE3 搬回 GM”为例，必须满足：GM→UB 搬完才启动计算；计算完才执行 UB→GM；循环场景下，上次计算未完成不得触发新搬入，上次数据未搬出不得触发新计算。</p>
+<p>EventID 使用规则：</p>
+<ul>
+<li>用 <code dir="auto">AllocEventID</code> / <code dir="auto">FetchEventID</code> 获取，用完立即 <code dir="auto">ReleaseEventID</code>。</li>
+<li><code dir="auto">SetFlag</code> 与 <code dir="auto">WaitFlag</code> 必须成对，且<strong>模板参数和事件 ID 完全一致</strong>才算同一个 EventID——<code dir="auto">SetFlag&lt;HardEvent::S_MTE3&gt;(1)</code> 和 <code dir="auto">SetFlag&lt;HardEvent::MTE3_MTE1&gt;(1)</code> 不是同一个。</li>
+<li>不允许连续设置同一 EventID；TEventID 6/7 为系统预留，不要手动插入。</li>
+</ul>
+<p>3510 新增 <strong>Mutex</strong> 机制建立核内多流水同步，适合双缓冲场景下正向/反向数据依赖与 Buffer 安全复用的管理。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="93-核间同步四种模式">9.3 核间同步：四种模式</h3><a class="sl-anchor-link" href="#93-核间同步四种模式"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “9.3 核间同步：四种模式”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>范围</th>
+<th>行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>AI Core 间</td>
+<td>同步所有 AIC 核（或所有 AIV 核），全部 <code dir="auto">CrossCoreSetFlag</code> 后 <code dir="auto">CrossCoreWaitFlag</code> 才放行</td>
+</tr>
+<tr>
+<td>1</td>
+<td>AI Core 内 AIV 间</td>
+<td>两个 AIV 核都 Set 后，Wait 侧才放行</td>
+</tr>
+<tr>
+<td>2</td>
+<td>AIC:AIV = 1:2</td>
+<td>AIC Set 后两个 AIV 放行；两个 AIV 都 Set 后 AIC 才放行</td>
+</tr>
+<tr>
+<td>4</td>
+<td>AIC:AIV = 1:1</td>
+<td><strong>新增</strong>。AIV0 与 AIV1 可单独触发 AIC 等待</td>
+</tr>
+</tbody>
+</table>
+<p>模式 2 的典型用法——AIC 把 L0C 结果搬到 GM 后通知两个 AIV 取数：</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="cpp"><code><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// AIC：L0C 计算结果搬运到 GM 之后</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">CrossCoreSetFlag</span><span style="--0:#D6DEEB;--1:#403F53">&lt;</span><span style="--1:#AA0982"><span style="--0:#FFEB95">0x</span><span style="--0:#F78C6C">2</span></span><span style="--0:#D6DEEB;--1:#403F53">, PIPE_FIX&gt;(</span><span style="--0:#C5E478;--1:#3B61B0">ID1</span><span style="--0:#D6DEEB;--1:#403F53">);</span></div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// 两个 AIV：等同步标记后再把 GM 数据搬入 UB</span></div></div><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">CrossCoreWaitFlag</span><span style="--0:#D6DEEB;--1:#403F53">&lt;</span><span style="--1:#AA0982"><span style="--0:#FFEB95">0x</span><span style="--0:#F78C6C">2</span></span><span style="--0:#D6DEEB;--1:#403F53">, PIPE_MTE2&gt;(</span><span style="--0:#C5E478;--1:#3B61B0">ID1</span><span style="--0:#D6DEEB;--1:#403F53">);</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="// AIC：L0C 计算结果搬运到 GM 之后CrossCoreSetFlag<0x2, PIPE_FIX>(ID1);// 两个 AIV：等同步标记后再把 GM 数据搬入 UBCrossCoreWaitFlag<0x2, PIPE_MTE2>(ID1);"><div></div></button></div></figure></div>
+<p><code dir="auto">CrossCoreSetFlag</code> / <code dir="auto">CrossCoreWaitFlag</code> 的使用约束：</p>
+<ul>
+<li>每个 flagId 对应一个初值为 0 的计数器：Set 使其 +1；Wait 时计数器为 0 则阻塞，大于 0 则减一并放行后续指令。</li>
+<li><strong>同一 flagId 的计数器最多设置 15 次</strong>，超出需做一次反向同步，否则卡死。</li>
+<li>模式 0/1/2 下两个接口必须用相同 flagId，模式 4 须按对应关系配置；modeId 建议显式配置且两端一致（默认 0）。</li>
+<li>Set 的 pipe 表示“调用前需完成的流水”，Wait 的 pipe 表示“要阻塞的流水”，两者无需一致。</li>
+<li>使用核间同步接口的核函数必须用 <code dir="auto">mix</code> 函数限定符；模式 0/1/2 的 pipe 不支持 <code dir="auto">PIPE_ALL</code>、<code dir="auto">PIPE_S</code>，模式 4 不支持 <code dir="auto">PIPE_ALL</code>。</li>
+<li>部分接口内部也占用 flagId，混用时注意查占用表，避免冲突。</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="10-约束与迁移清单">10. 约束与迁移清单</h2><a class="sl-anchor-link" href="#10-约束与迁移清单"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “10. 约束与迁移清单”</span></a></div>
+<p>从 2201 迁移到 3510 的高频问题及官方兼容方案：</p>
+<table>
+<thead>
+<tr>
+<th>分类</th>
+<th>约束</th>
+<th>解决方案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cube 搬运</td>
+<td>搬入不支持 <code dir="auto">int4b_t</code></td>
+<td>用 <code dir="auto">fp4x2_e2m1_t</code> / <code dir="auto">fp4x2_e1m2_t</code> 搬运；或在 Vector 上把 int4 转 int8，经 UB→L1 通路进 L1</td>
+</tr>
+<tr>
+<td>Cube 计算</td>
+<td>不支持 <code dir="auto">int4b_t</code></td>
+<td>同上，先转 INT8 再进 Cube</td>
+</tr>
+<tr>
+<td>Cube 计算</td>
+<td>float 算力为 half 的 1/16</td>
+<td>启用 HF32（half 的 1/2）</td>
+</tr>
+<tr>
+<td>Cube 搬运</td>
+<td>删除 GM → L0A/L0B</td>
+<td>拆成 GM → L1（LoadData 2D）+ L1 → L0A/L0B 两步</td>
+</tr>
+<tr>
+<td>Cube 搬运</td>
+<td>删除 L1 → GM</td>
+<td>纯 Cube 算子走 L1 → L0A/L0B → L0C → GM；融合算子走 L1 → UB → GM</td>
+</tr>
+<tr>
+<td>Cube 搬运</td>
+<td><code dir="auto">SetLoadDataBoundary</code> 不再支持</td>
+<td>边界值为 0 直接删调用；非 0 则拆多次 LoadData，显式更新源/目的偏移实现绕回</td>
+</tr>
+<tr>
+<td>Cube 搬运</td>
+<td><code dir="auto">Fill</code> 不支持 L0A/L0B 初始化</td>
+<td>Fill 在 L1 上完成，再 LoadData 2D 搬入 L0A/L0B</td>
+</tr>
+<tr>
+<td>Cube 搬运</td>
+<td><code dir="auto">LoadDataWithTranspose</code> 不支持 L1→L0A</td>
+<td>换用 LoadData 2D 矩阵搬运 V2</td>
+</tr>
+<tr>
+<td>Cube 计算</td>
+<td>L0A 分形 Zz → Nz</td>
+<td>见 3.4 节两种迁移场景</td>
+</tr>
+<tr>
+<td>稀疏</td>
+<td>4:2 结构化稀疏删除（<code dir="auto">LoadDataWithSparse</code> / <code dir="auto">MmadWithSparse</code>）</td>
+<td>恢复稠密 B 矩阵布局，用普通 LoadData + Mmad</td>
+</tr>
+<tr>
+<td>Vector</td>
+<td><code dir="auto">Ln/Exp/Sqrt/Rsqrt/Reciprocal/Div</code> 不支持 Subnormal</td>
+<td>配置 FTZ_FALSE 算法</td>
+</tr>
+<tr>
+<td>内存访问</td>
+<td>UB 32B / L1 32B / L0A、L0B 512B / L0C 64B（Mmad 1024B）/ BiasTable 64B / Fixpipe 64B（quant 128B）对齐</td>
+<td>非对齐场景用 <code dir="auto">LoadUnalign</code> / <code dir="auto">StoreUnalign</code>（1Byte 粒度）</td>
+</tr>
+<tr>
+<td>内存访问</td>
+<td>单次搬运 ≥16KB 才能打满 GM 带宽</td>
+<td>Tiling 时合并小搬运</td>
+</tr>
+<tr>
+<td>内存访问</td>
+<td>搬运按 128B/256B/512B 拆分，非对齐向上取整</td>
+<td>让搬运内轴 128B/256B/512B 对齐，GM 地址尽量 512B 对齐</td>
+</tr>
+<tr>
+<td>指令队列</td>
+<td>队列满会阻塞 Scalar 发射、断流</td>
+<td>优化指令数量，参考典型指令流分析</td>
+</tr>
+<tr>
+<td>ICache</td>
+<td>AIC 32KB / AIV 16KB</td>
+<td>拆分 tiling_key 或用模板函数减小代码段；多核同地址取指会串行化，小 shape 少启动核</td>
+</tr>
+<tr>
+<td>DCache</td>
+<td>SIMD 32KB / SIMT 32KB~128KB；标量写 GM 走 DCache，硬件不保证与 GM 一致</td>
+<td><code dir="auto">DataCacheCleanAndInvalid</code>；或 <code dir="auto">ReadGmBypassDCache</code> / <code dir="auto">WriteGmBypassDCache</code> 绕过；原子操作绕过 DCache，混用需先 Clean 再原子、先 Invalid 再读</td>
+</tr>
+<tr>
+<td>AIPP</td>
+<td>硬件指令删除，改软仿（<code dir="auto">SetAippFunctions</code> / <code dir="auto">LoadImageToLocal</code>）</td>
+<td>涉及算子重新做性能评估</td>
+</tr>
+<tr>
+<td>调测</td>
+<td><code dir="auto">CheckLocalMemoryIA</code> 寄存器删除</td>
+<td>移除依赖</td>
+</tr>
+</tbody>
+</table>
+<p>缓存一致性补充：L2 Cache（128MB，核外共享）与 GM 之间由硬件保证；各核 DCache、SIMT DCache 之间不保证，需软件用 DCCI + DSB 维护。同一 Cache Line（64B）上多核写不同字段会互相覆盖，跨核写地址至少相隔一个 Cache Line。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="11-小结">11. 小结</h2><a class="sl-anchor-link" href="#11-小结"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “11. 小结”</span></a></div>
+<p>3510 的三个关键词：<strong>分核</strong>（AIC/AIV 独立取指、1:2 配比、SSBuffer 通信）、<strong>Regbase</strong>（中间结果留寄存器，UB 让给流水缓冲）、<strong>SIMT</strong>（DCache/Warp/RF 三件套，代价是 UB 再让 32KB~128KB）。迁移期最容易踩的四个坑：GM→L0A/L0B 必须经 L1 两跳、L0A 分形 ZZ→NZ（切 M 轴要拆两个矩阵）、<code dir="auto">int4b_t</code> 彻底退出 Cube、核间同步 flagId 的 15 次计数器上限。写算子前先按 3.2 节算清可用 UB，再按第 8 节平衡指令发射节奏。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="参考">参考</h2><a class="sl-anchor-link" href="#参考"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “参考”</span></a></div>
+<ul>
+<li><a href="https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/programug/Ascendcopdevg/docs/zh/guide/programming_guide/advanced_programming/hardware_implementation/architecture_spec/npu_arch_3510.md">NPU 架构版本 3510 — 架构规格（昇腾社区）</a></li>
+<li><a href="https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/api/SIMD-API/basic_api/memory_vector_compute/Vector_logical_arch/Vector_logical_arch.md">Vector 逻辑架构（asc-devkit SIMD API 文档）</a></li>
+<li><a href="https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/programug/Ascendcopdevg/docs/zh/guide/programming_guide/advanced_programming/hardware_implementation/hardware_constraints/npu_arch_3510.md">NPU 架构版本 3510 — 硬件约束（昇腾社区）</a></li>
+<li><a href="https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/930beta2/programug/Ascendcopdevg/docs/zh/guide/cross_gen_migration_guide/3510_arch_migration/2201_to_3510_arch_changes.md">2201 到 3510 架构变更（昇腾社区）</a></li>
+</ul>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/ascend-npu/architecture/dcache/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>上一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>DCache 一致性与访存优化</span></span></a><a href="/ascend-npu/architecture/ub-bank-conflict/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>下一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>UB Bank 冲突与 Padding</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

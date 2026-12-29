@@ -1,0 +1,130 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一条 Token 的往返 · DeepGEMM-Ascend MegaMoE 源码解析</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#162c38;font:17px/1.88 system-ui,"PingFang SC",sans-serif}header{background:#102935;color:#fff;padding:54px 0 60px;position:relative;overflow:hidden}header:before{content:"";position:absolute;inset:0;background:radial-gradient(#7edfc338 1px,transparent 1px) 0 0/18px 18px;mask-image:linear-gradient(90deg,transparent 25%,black)}.wrap,main{width:min(1080px,92%);margin:auto;position:relative}small,.tag,figcaption,nav,.mono{font:13px/1.7 ui-monospace,monospace;letter-spacing:.03em}small{color:#81ead0}h1{font-size:clamp(36px,5.7vw,69px);letter-spacing:-.045em;line-height:1.15;margin:32px 0 20px}h1 span{color:#82ecd3}header p{color:#c7dbde;max-width:720px;font-size:18px}main{display:grid;grid-template-columns:178px minmax(0,1fr);gap:48px;padding:45px 0 88px}nav{position:sticky;top:28px;align-self:start}nav a{display:block;text-decoration:none;color:#475b62;padding:8px;border-left:2px solid #d6deda}nav a:hover,nav a.active{color:#007564;border-color:#007564;background:#e7efea}a{color:#006e66;text-underline-offset:4px}article{min-width:0}section{margin-bottom:58px;scroll-margin-top:24px}h2{font-size:clamp(25px,3vw,33px);line-height:1.4;letter-spacing:-.025em;margin:0 0 20px}h3{font-size:21px;margin:30px 0 8px}.tag{color:#00776b;display:block;margin-bottom:8px;font-weight:bold}p{margin:12px 0}code{font: .87em ui-monospace,monospace;color:#125b59;background:#e5eeea;padding:2px 4px;overflow-wrap:anywhere}figure,.box{margin:24px 0;padding:22px;background:white;border:1px solid #dbe1de;border-radius:12px}figcaption{color:#506970;margin-top:16px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:15px;min-width:570px}td,th{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid #dce2de}th{background:#e6ece8}td:first-child{font-weight:650}aside{padding:16px 20px;background:#e2f2ec;border-left:4px solid #008372;margin:20px 0}li{margin:8px 0}.dark{background:#102935;color:white;border:none}.dark figcaption{color:#bcd2db}.lane{min-width:690px;display:grid;grid-template-columns:90px repeat(12,1fr);gap:5px;grid-auto-rows:44px;align-items:stretch;background:repeating-linear-gradient(90deg,transparent 0 calc(8.333% - 1px),#ffffff12 calc(8.333% - 1px) 8.333%) 90px 0/calc(100% - 90px) 100% no-repeat}.lane>*{display:grid;place-items:center;font:600 13px system-ui;border-radius:5px}.lane b{justify-content:start}.v{background:#8ce7ca;color:#123d32}.c{background:#a5c9ff;color:#132f60}.m{background:#ffd394;color:#563006}.g{background:#d8c7ff;color:#382563}button{border:1px solid #96aaa7;background:transparent;color:inherit;padding:9px 14px;border-radius:20px;cursor:pointer;font-size:14px;margin:4px 6px 12px 0}button[aria-pressed=true]{background:#80e6cb;color:#122e36;border-color:#80e6cb}input{accent-color:#008675;width:100%}output{font-weight:700;color:#006b60}svg{display:block;width:100%;min-width:690px;font:15px system-ui}svg text{text-anchor:middle;fill:#163344}.foot{font-size:14px;color:#52676e}#progress{position:fixed;top:0;left:0;height:3px;background:#0abf9e;z-index:3}summary{cursor:pointer;font-weight:650}pre{font:14px/1.8 ui-monospace,monospace;overflow:auto;background:#102935;color:#dcf6ec;padding:18px;border-radius:9px}
+@media(max-width:850px){main{display:block;padding-top:18px}nav{position:static;display:flex;overflow:auto;margin-bottom:32px}nav a{white-space:nowrap}figure,.box{padding:14px}body{font-size:16px}header{padding:32px 0}}@media print{nav,button,#progress{display:none}main{display:block;width:100%}figure{break-inside:avoid}.scroll{overflow:visible}*{print-color-adjust:exact}}
+</style></head><body><div id="progress"></div>
+<header><div class="wrap"><a href="/ascend-npu/classic-operators/megamoe/" style="display:block;color:#c7dbde;font-size:15px;margin-bottom:20px">← 返回 MegaMoE 调研</a><small>ASCEND 950　 /　 KERNEL INTERNALS　 /　 fd5d22d</small><h1>一条 Token 的往返<br><span>DeepGEMM MegaMoE</span></h1><p>当 Cube 在做矩阵乘时，谁在拉下一批输入，谁在准备 FP4 权重，又是谁把上一批结果送回源卡？沿着两个 Vector 子核和一组完成信号，读懂这条通算流水。</p><small>源码精读　·　Ascend 950DT　·　FP8 × FP4　·　推理前向</small></div></header>
+<main><nav><a href="#path">01　端到端路径</a><a href="#host">02　入口与布局</a><a href="#cv">03　C/V 流水</a><a href="#wave">04　两层交错</a><a href="#ep">05　跨卡协议</a><a href="#mode">06　低延迟策略</a><a href="#debug">07　定位空泡</a><a href="#src">08　源码索引</a></nav><article>
+<section id="path"><span class="tag">01 / DATAFLOW</span><h2>先分清三种不同的“完成”</h2>
+<p>一个 Cube 任务已发出、一个专家输出块已写完、一个源 Token 已经能归约，这三个时刻往往相隔很远。MegaMoE 用不同信号表达它们，让核在等待一项依赖时仍有机会推进其他工作。</p>
+<p>设 EP 有 8 张卡、64 个路由专家，每卡连续持有 8 个。rank 3 的第 17 个 Token 选中专家 9 和 42，分别由 rank 1 和 rank 5 执行。Top-K 为 2，展平路由号为 34 和 35。下图展开专家 9 的路径，另一条路由独立执行。</p>
+<figure><div class="scroll"><svg viewBox="0 0 760 464" role="img" aria-label="源卡发送路由记录，专家卡拉取输入，两个向量子核协助 Cube 完成两次矩阵乘，再将结果回写源卡"><defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#477177"/></marker></defs>
+<rect width="194" height="460" rx="12" fill="#edf1f0"/><rect x="212" width="548" height="460" rx="12" fill="#f0f5fa"/>
+<g font-weight="700"><text x="97" y="30">源卡 · rank 3</text><text x="486" y="30">专家卡 · rank 1 / expert 9</text></g>
+<g fill="#ffe2ac"><rect x="12" y="54" width="170" height="48" rx="7"/><rect x="12" y="146" width="170" height="48" rx="7"/><rect x="12" y="323" width="170" height="48" rx="7"/></g>
+<g fill="#b8efdd"><rect x="258" y="54" width="208" height="48" rx="7"/><rect x="258" y="146" width="208" height="48" rx="7"/><rect x="514" y="54" width="219" height="48" rx="7"/><rect x="258" y="232" width="208" height="63" rx="7"/></g>
+<g fill="#c5dcff"><rect x="514" y="146" width="219" height="48" rx="7"/><rect x="514" y="232" width="219" height="63" rx="7"/></g>
+<rect x="258" y="323" width="475" height="48" rx="7" fill="#ffe2ac"/><rect x="12" y="404" width="454" height="40" rx="7" fill="#ddd3fd"/>
+<g stroke="#477177" stroke-width="2" fill="none" marker-end="url(#arr)"><path d="M182 78H256"/><path d="M362 102V144"/><path d="M182 170H256"/><path d="M466 170H512"/><path d="M625 102V144"/><path d="M625 194V212H362V230"/><path d="M466 263H512"/><path d="M625 295V321"/><path d="M258 347H184"/><path d="M97 371V402"/></g>
+<text x="97" y="84">路由 34 · 权重 p</text><text x="362" y="84">AIV0 · 计数与来源前缀</text><text x="623" y="84">AIV0 · W₁ / W₂ 展开</text><text x="97" y="176">x[17] + scale</text><text x="362" y="176">AIV1 · 拉入分组输入</text><text x="623" y="176">AIC · Linear1</text><text x="362" y="256">AIV1 · SwiGLU × p</text><text x="362" y="279">量化写 GM</text><text x="623" y="256">AIC · Linear2</text><text x="623" y="279">FIX → GM 环形缓冲</text><text x="495" y="353">AIV1 · 回写 BF16 行，随后发布完成进度</text><text x="97" y="353">slot 34</text><text x="239" y="430">slot 34 + rank 5 返回的 slot 35 → FP32 累加</text><g font-size="12"><text x="220" y="68">Push</text><text x="220" y="160">Pull</text><text x="220" y="337">Push</text><text x="490" y="207">FIX → UB</text></g></svg></div><figcaption>图 1　箭头表示数据流向。Pull 由专家卡发起，传输的数据从源卡流向专家卡。图中省略共享专家和可选 RMSNorm。</figcaption></figure>
+<p>若忽略量化，路由输出可以写成 p · W₂(SiLU(g) ⊙ u)。本实现把 p 乘在中间激活上，再进行 MX 量化。回到源端直接累加各槽，不能再乘一次 p。量化存在时，把 p 移到第二次投影后面会改变舍入结果。</p></section>
+<section id="host"><span class="tag">02 / HOST → DEVICE</span><h2>进入内核之前，三个布局已经确定</h2>
+<p><a href="#src">Python 入口</a>先创建 SymmBuffer，用 EP 组的 HCCL 通信名建立句柄，切出 x、x_sf、topk_idx、topk_weights 和中间工作区。首次创建有设备同步和组 barrier。复用同一底层缓冲时，必须让前一次使用结束并按新布局重新填入输入。</p>
+<ol><li><b>激活布局。</b>调用者写入 FP8 输入与 scale。每 32 个通道一份 scale，两个 E8M0 打成 int16。实际行数取自 y 的第 0 维，容量 C 则参与编译特化。</li><li><b>矩阵布局。</b>第一层每个 256 列块内交错放置 128 列 gate 和 128 列 up，scale 做相同重排。这样 AIV1 拿到一个块就可执行配对的 SwiGLU。</li><li><b>权重数值布局。</b>AIV0 将打包 FP4 展开为原值除以 64 的 FP8，Python 预处理把 scale 指数加 6，二者相乘恢复尺度。指数 255 保留，249–254 被拒绝。共享专家矩阵走 FP8 路径。</li></ol>
+<pre>SymmBuffer → 填输入 / transform_weights_for_mega_moe
+  → fp8_fp4_mega_moe(y, w1, w2, sym_buffer, …)
+  → csrc/apis/mega_moe.hpp       校验句柄、矩阵和类型
+  → csrc/jit_kernels/mega_moe.hpp  特化、编译或复用缓存
+  → mega_moe_impl              当前 NPU stream，32 blocks</pre>
+<p>该提交固定 32 个 AIC、64 个 AIV，分两个 locality domain。每个 AIC 配两个 Vector 子核。JIT 将 EP、专家数、容量、K、H、I、低延迟开关、输出类型等写入模板。实际 Token 数是运行时参数。一次混合核启动覆盖这里讨论的路由至归约过程，路由器选 Top-K 和权重预排在外部完成。</p>
+<details><summary>展开查看入口限制</summary><p>0 &lt; P &lt; 256，0 &lt; E ≤ 1024，E 可被 P 整除，每卡至多 512 个路由专家。1 ≤ K ≤ 32，共享专家 0–2，P × C × K &lt; 2²⁴。H 为正且按 512 对齐，I 至少 512 且按 256 对齐。要求 recipe=(1,1,32)、SwiGLU、fast_math，输出 BF16 或 FP32。该入口检查运行时核数，不能随意调整为其他值。</p></details></section>
+<section id="cv"><span class="tag">03 / CUBE × VECTOR</span><h2>Cube 在算第 j 块时，两个 Vector 在忙什么？</h2>
+<p>AIV0 先处理路由元数据，此后持续向 Cube 供应路由专家矩阵。AIV1 同时承担输入拉取、第一层后处理、第二层完成确认和远端回写。下图把同一 AIV1 发起的不同工作拆成逻辑行，便于看清依赖。</p>
+<figure class="dark"><button aria-pressed="true" id="pipe">流水推进</button><button aria-pressed="false" id="serial">串行对照</button><div class="scroll"><div class="lane" id="lanes"></div></div><figcaption id="caption"></figcaption></figure>
+<aside>读图时只比较先后关系。横向宽度没有时间单位。A、B 是两组逻辑工作，色块展示可重叠的机会。AIV1 的多行共享同一子核与搬运资源，图中没有假设额外的 Vector 核。</aside>
+<h3>第一处重叠 · 权重准备覆盖等待输入的时间</h3>
+<p>主核第 602–617 行先发起独立的权重 scale 预取，在首个 K 分块才等待激活就绪。与此同时，AIV0 从 GM 取压缩权重，向量展开、整理为 NZ，通过 MTE3 将 UB 内容写到 Cube 的 L1 B。AIC 侧 MTE2 搬入 A 与 scale，MTE1 把 L1 数据送入 L0，矩阵单元执行 MAD。若输入尚未到达，已经发出的独立搬运仍有机会推进。</p>
+<div class="scroll"><table><tr><th>缓冲区</th><th>深度</th><th>本轮何时可读 / 下轮何时可覆盖</th></tr>
+<tr><td>AIV0 UB</td><td>FP4 四级，NZ 两级</td><td>MTE2 → V 展开，V → MTE3 写 L1。NZ 读完才能重用。</td></tr>
+<tr><td>L1 A / B</td><td>各 3 × 64 KiB</td><td>AIV0 发布 kL1BFull，AIC 最后一次 L0 加载完成后返还 kL1BEmpty。</td></tr>
+<tr><td>L1 scale</td><td>各 4 × 16 KiB</td><td>由 kSFFull / kSFEmpty 独立管理，避免和矩阵槽强行同速。</td></tr>
+<tr><td>L0A / B</td><td>各 2 × 32 KiB</td><td>MTE1 装下一片，MAD 消费当前片，通过 kL0Full / Empty 交接。</td></tr>
+<tr><td>AIV1 UB</td><td>2 × 128 行</td><td>FIX 交出第一层结果，向量处理和 MTE3 存出完成后才归还。</td></tr></table></div>
+<p>共享专家的 B 与路由 B 复用 L1 区域。共享 B 由 AIC 直接装入。切到路由任务时，AIC 先消费元数据就绪事件，再向 AIV0 释放 B 槽。源码中特别注明元数据与后续 L1 B 通知会复用事件编号，调整顺序时要一起检查。</p>
+<h3>第二处重叠 · FIX 交出半块，向量立刻接手</h3>
+<p>逻辑 M 块有 256 行。有效行数 ≤128 时选 MAD_M=128，否则选 256。第一层 FIX 将累加结果按最多 128 行、256 列交给 AIV1 的 UB，每个满槽占 64 KiB。AIV1 等待对应的 Full 事件，在原位置做 SwiGLU、乘路由权重、量化，输出 128 列 FP8 及 scale。MTE3 完成 GM 写入后才能返还 Empty。</p>
+<figure><div class="scroll"><svg viewBox="0 0 740 220" role="img" aria-label="第一层两个后处理槽的生产消费握手与第二层 GM 写入路径"><g fill="#c5dcff"><rect x="5" y="14" width="152" height="56" rx="8"/><rect x="5" y="151" width="152" height="56" rx="8"/></g><g fill="#b8efdd"><rect x="266" y="14" width="202" height="56" rx="8"/><rect x="550" y="151" width="182" height="56" rx="8"/></g><g fill="#ffe2ac"><rect x="550" y="14" width="182" height="56" rx="8"/><rect x="266" y="151" width="202" height="56" rx="8"/></g><g stroke="#477177" stroke-width="2" fill="none" marker-end="url(#arr)"><path d="M157 43H264"/><path d="M468 43H548"/><path d="M641 70V105H81V72"/><path d="M157 179H264"/><path d="M468 179H548"/></g><text x="81" y="48">Linear1 · FIX</text><text x="367" y="37">AIV1 · UB 槽 0 / 1</text><text x="367" y="57">SwiGLU + 量化</text><text x="641" y="48">GM · 第二层输入</text><text x="211" y="34">Full</text><text x="508" y="34">MTE3</text><text x="360" y="126">Empty 归还槽位，允许下一次 FIX 覆盖</text><text x="81" y="185">Linear2 · FIX</text><text x="367" y="185">GM · BF16 输出环</text><text x="641" y="185">AIV1 · 拉行再回传</text><text x="210" y="169">写 GM</text><text x="508" y="169">MTE2</text></svg></div><figcaption>图 3　两层 FIX 的目的地不同。第二层图示针对路由专家，共享专家结果直接写本地 combine 区。</figcaption></figure>
+<p>第二层的 kLinear2Full / Empty 确认 FIX 的 GM 存储。AIV1 还要等这个 M 块的所有输出 N 块都完成，才能按完整 H 维回传。<code>num_issued_gemms</code> 只表明 AIC 已发出任务，不能替代 FIX 的完成事件。</p>
+<h3>第三处重叠 · AIV1 如何在四项工作之间切换</h3>
+<p>主核第 1159–1187 行维护多个游标。下面是简化的控制顺序，省去完成退出、超时以及共享专家的特殊处理。</p>
+<pre>每一轮推进：
+  普通模式且元数据完整 → 尝试发布回传完成前缀
+  advance_epilogue()     → 消费 FIX 结果，及时归还槽
+  输入可取且尚未拉完    → advance_dispatch_pull()
+  元数据完整            → advance_combine_push()
+  普通模式、输入拉完、后处理在块边界
+                       → 尝试提前归约
+  低延迟模式本轮无进展  → backoff()</pre>
+<p>普通模式每步最多推进两行回传，低延迟模式每步一行。这样可以更频繁地回到后处理检查点。若 AIV1 长时间只顾通信，两个 UB 槽都可能被占满，Cube 会在下一次 FIX 前停下来。反过来，若回写不及时，输出环也可能耗尽。源码用有限槽位和完成检查把压力传回生产端。</p></section>
+<section id="wave"><span class="tag">04 / SCHEDULER</span><h2>Linear1 需要领先多少，Linear2 才不会饿？</h2>
+<p>调度器跳过空专家，把每个非空专家的有效行平衡到若干 M 块里。三个执行角色重放相同的任务顺序。N 块按两个局部域划分，每域 16 核循环取任务。调度器返回 kNone 时，元数据可能还在路上。返回 kDone 才意味着任务已耗尽。</p>
+<p>假设 H=7168，I=3072。第一层输出 2I=6144 列，共 24 个 N 块，每域 n₁=12。第二层输出 7168 列，共 28 个 N 块，每域 n₂=14。一波 16 个第二层任务会跨越两个 M 块，第一层至少要为这两个块准备 24 个本域任务。</p>
+<pre>required = ceil(min(b₂ + 16, T₂) / n₂) × n₁
+lookahead = low_latency ? 2 × n₁ : 16
+两层均有剩余时，若 b₁ &lt; required + lookahead，继续发第一层</pre>
+<p>b₁、b₂ 是本域两层的任务游标，T₂ 是本域第二层任务总量。假设初始 b₂=0 且 T₂≥16，普通模式阈值为 40，低延迟为 48。这里还有一个容易误读的地方，游标按 16 递增，0、16、32 都小于两个阈值，首次判断切层时都可能到达 48。阈值不同不保证每一波的实际顺序不同。</p>
+<p>有共享专家时先做共享 Linear1，利用路由元数据尚在生成的时间。普通模式在元数据就绪后可优先调度共享 Linear2，低延迟模式则把它留到路由任务发完。任务排序和数据是否可读分开判断，后者仍由实际完成计数决定。</p></section>
+<section id="ep"><span class="tag">05 / EXPERT PARALLELISM</span><h2>两次 Push，中间一次 Pull</h2>
+<p>热路径通过 SymBuffer::map 取得映射后的 peer 地址。源卡写路由记录，专家卡主动读输入，最后专家卡主动写结果。这个方向判断来自设备端实际的加载和存储。初始化时获取 HCCL 通信名，无法单凭这一点判定每个阶段都调用了 Host 集合通信，也无法据此推断物理链路协议。</p>
+<h3>① Push 控制信息</h3>
+<p>AIV0 的 SIMT 路由代码把 FP32 权重位模式放进 64 位记录的高半部，低半部保存 Token × K + slot。普通模式先写记录，经线程栅栏和同步后发计数。低延迟路径允许计数先行，在单条记录中增加到达位。专家卡汇总来源计数形成前缀，确定每个来源在本地专家行区间的位置。</p>
+<h3>② Pull 激活与 scale</h3>
+<p>专家端 AIV1 按来源前缀解析行号，从源卡拉入 x[17] 与 scale，经 UB 写到本地分组输入，保存源 rank 和 combine 行号。快速路径中，只有首波允许在全部元数据完成前利用就绪前缀先拉取。遍历来源行时可以用互质步长打散顺序，保持每行恰好访问一次。</p>
+<h3>③ Push 输出并发布可见进度</h3>
+<p>AIV1 等待完整输出行，取 BF16 结果写回源卡的独立槽位。以 H=7168 为例，一条远端路由读取 7168 B 激活和 224 B scale，返回 14336 B，共 21728 B。回传约占 66%。这是逐路由有效载荷估算，未计控制消息、对齐和缓存效应。</p>
+<div class="scroll"><table><tr><th>本地进度</th><th>上述示例的就绪条件</th><th>允许的后续动作</th></tr><tr><td>kDispatched</td><td>32 个核组参与完成</td><td>第一层读取分组输入</td></tr><tr><td>kLinear1Ready</td><td>24 个第一层 N 块</td><td>读取中间量化激活，允许后续复用第一层输入槽</td></tr><tr><td>kLinear2Ready</td><td>28 个第二层 N 块</td><td>发出 BF16 行，允许复用第二层输入槽</td></tr><tr><td>kCombineSent</td><td>普通模式段尾检查 32 个核组</td><td>发布对端可见的完成前缀</td></tr></table></div>
+<p>上表只描述路由专家。进度计数分成四个分片，读取时合计。环形缓冲用逻辑块号对环深取模，后续块覆盖同一槽位之前要等旧消费者退出。负责零行的核也必须遵循通知协议，否则其他核可能一直等不齐。</p>
+<h3>为什么 slot 34 已经写回，仍然不能直接读？</h3>
+<p>普通模式由专家卡检查本地 kCombineSent，执行 DSB_DDR，再把 combine_ready_prefix 发布给 peer。每段最多 16 个逻辑 M 块，最后一次写全 1 哨兵。源卡按反向映射检查每条路由依赖，位图标记已处理 Token，通道游标保存分段归约位置。</p>
+<div class="box"><b>交互示例 · 两条路由，两个生产者</b><p>假设两张专家卡各有 37 块。slot 34 来自 rank 1 的块 2，slot 35 来自 rank 5 的块 19。块号从 0 开始，其他条件均已满足。</p>
+<label>rank 1 完成前缀　<output id="oa"></output><input type="range" min="0" max="3" value="1" id="a"></label>
+<label>rank 5 完成前缀　<output id="ob"></output><input type="range" min="0" max="3" value="1" id="b"></label><aside id="ready" aria-live="polite"></aside><div class="foot">拖动滑块。前缀 16 覆盖 [0,16)，前缀 32 覆盖 [0,32)。此例模拟普通模式的依赖检查。</div></div>
+<p>最后两个 AIV 分别通知 AIC 本地读取已退出。AIC 汇合后清理控制状态、记录元数据范围并更新 epoch，AIV 可以继续完成输出写入。跨轮复用时，读者已退出与 y 已可供调用者使用仍是两个时点。</p></section>
+<section id="mode"><span class="tag">06 / LOW LATENCY</span><h2>小批量为什么反而关掉提前归约？</h2>
+<p>如果专家卡仅产生一个完成段，构造每条路由到生产块的反向映射很难换来额外的分段机会。低延迟路径把更多 UB 留给回传，优先完成首波拉取，在 MTE3 汇合后发布最终哨兵，并利用尾部预取归约。普通模式为提前归约留出 UB，push 采用 3 级。关闭提前归约后，push 最多 32 级，实际还受 UB 容量约束。</p>
+<div class="box"><b>默认模式计算器</b><p>固定 P=8、E=64、K=8，每卡 L=8 个专家。假设实际输入始终只有 32 行，改变注册容量 C。</p><label>每卡容量 C　<output id="oc"></output><input type="range" min="32" max="1024" value="512" id="cap"></label><button id="less">C = 512</button><button id="more">C = 513</button><aside id="result" aria-live="polite"></aside><div class="foot">默认条件为 L ≤ 16 且 L × ceil(C × K / (L × 256)) ≤ 16。该估计用于选择模板，无法预测实际专家偏斜。</div></div>
+<p>使用注册容量有助于确保不同 rank 选择相同协议。显式指定 low_latency 时，全组必须一致。指定 True 还要求每卡实际输入不超过 4096 行，且同一 Token 不重复选择同一专家。4096 是快速记录槽上限，与默认选择阈值含义不同。</p></section>
+<section id="debug"><span class="tag">07 / PROFILING</span><h2>从一段 Cube 空泡反查生产者</h2>
+<p>判断 C/V 掩盖是否成功，要看没有被其他工作覆盖的等待时间。建议从同一个 M 块出发，沿事件反查，而非简单叠加各流水线耗时。</p>
+<div class="scroll"><table><tr><th>观察位置</th><th>可能的阻塞来源</th><th>对照实验</th></tr>
+<tr><td>首个 MAD 前</td><td>kDispatched 尚未齐，或 kL1BFull 等待权重展开</td><td>固定专家行数，切换本地与跨卡路由，分辨通信与权重准备</td></tr>
+<tr><td>第一层 FIX 前</td><td>AIV1 尚未归还 kLinear1Empty</td><td>比较 127/128/129 行与 255/256/257 行，检查半块和尾块</td></tr>
+<tr><td>第二层开始前</td><td>缺最后一个 N 块的 kLinear1Ready</td><td>同时看两个域的后处理尾部和任务分布</td></tr>
+<tr><td>回传后尾部</td><td>慢专家的完成前缀、共享输出或归约依赖</td><td>固定总路由数，制造单热点，对照依赖和不依赖该专家的 Token</td></tr></table></div>
+<p>在上游仓库安装匹配版本的 CANN、PyTorch、torch_npu 及测试依赖后，可从测试入口开始。首次 JIT、权重预排和通信缓冲初始化应与稳态执行分开记录。</p>
+<pre>python tests/test_mega_moe.py --num-processes 8 \
+  --hidden 7168 --intermediate-hidden 3072 \
+  --num-experts 384 --num-topk 6 \
+  --num-tokens 64 256 4096 --num-shared-experts 1</pre>
+<p>这个测试例每卡有 48 个专家，默认不会触发低延迟模式。比较策略时应单独控制模式与容量，确认各 rank 的开关一致，报告每轮最慢 rank 的分位数以及专家行数分布。本文基于静态源码，图示与计算器均为机制演示，未在 950 上实测。</p></section>
+<section id="src"><span class="tag">08 / SOURCE MAP</span><h2>带着问题回到源码</h2><p class="foot">deepseek-ai/DeepGEMM-Ascend · 固定快照 fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7</p><ol>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/mega/inference.py#L24">入口与权重变换</a> <code>deep_gemm/mega/inference.py:24</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/csrc/apis/mega_moe.hpp#L31">参数约束</a> <code>csrc/apis/mega_moe.hpp:31</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/csrc/jit_kernels/mega_moe.hpp#L26">低延迟选择与编译</a> <code>csrc/jit_kernels/mega_moe.hpp:26</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/layout/mega_moe.hpp#L11">工作区与环形缓冲</a> <code>layout/mega_moe.hpp:11</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/comm/mega_moe.hpp#L95">路由记录、计数和反向映射</a> <code>comm/mega_moe.hpp:95</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/scheduler/mega_moe.hpp#L54">任务游标与前瞻</a> <code>scheduler/mega_moe.hpp:54</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/simd/mega_moe.hpp#L10">FP4展开与SwiGLU</a> <code>simd/mega_moe.hpp:10</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/mega_moe.hpp#L410">AIV0权重管线</a> <code>mega_moe.hpp:410</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/mega_moe.hpp#L590">AIC加载、MAD和FIX</a> <code>mega_moe.hpp:590</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/mega_moe.hpp#L843">AIV1拉取、后处理和回传</a> <code>mega_moe.hpp:843</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/mega_moe.hpp#L1139">完成前缀与主循环</a> <code>mega_moe.hpp:1139</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/deep_gemm/include/deep_gemm/mega_moe.hpp#L1207">混合核入口与清理</a> <code>mega_moe.hpp:1207</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/tests/test_mega_moe.py#L402">精度与性能测试</a> <code>tests/test_mega_moe.py:402</code></li>
+<li><a href="https://github.com/deepseek-ai/DeepGEMM-Ascend/blob/fd5d22d85e17d6b47bab5587a53cde4a7c3c7cf7/scripts/profiling/msprof_mega_moe.py#L1">性能采集</a> <code>scripts/profiling/msprof_mega_moe.py:1</code></li>
+</ol></section></article></main>
+<script>
+const el=id=>document.getElementById(id);
+function draw(parallel){
+const grid=el('lanes');grid.replaceChildren();
+['AIV0','AIV1 取数','Cube','AIV1 激活','AIV1 回传'].forEach((s,i)=>{let b=document.createElement('b');b.style.gridArea=(i+1)+'/1';b.textContent=s;grid.append(b)});
+const jobs=parallel?[[1,1,2,'v','W₁ A'],[1,3,2,'v','W₁ B'],[1,5,2,'v','W₂ A'],[1,7,2,'v','W₂ B'],[2,1,2,'m','Pull A'],[2,3,2,'m','Pull B'],[3,3,2,'c','L1 A'],[3,5,2,'c','L1 B'],[3,7,2,'c','L2 A'],[3,9,2,'c','L2 B'],[4,5,2,'v','量化 A'],[4,7,2,'v','量化 B'],[5,9,2,'m','Push A'],[5,11,2,'m','Push B']]:[[2,1,2,'m','Pull A'],[1,3,1,'v','W₁'],[3,4,2,'c','L1 A'],[4,6,2,'v','量化 A'],[1,8,1,'v','W₂'],[3,9,2,'c','L2 A'],[5,11,2,'m','Push A']];
+for(const [row,col,w,cls,s] of jobs){const i=document.createElement('span');i.className=cls;i.style.gridRow=row;i.style.gridColumn=(col+1)+'/span '+w;i.textContent=s;grid.append(i)}
+el('pipe').setAttribute('aria-pressed',parallel);el('serial').setAttribute('aria-pressed',!parallel);
+el('caption').textContent=parallel?'图 2　L1 / L2 表示两层投影。第一层 B 计算期间，AIV1 可量化 A，AIV0 可准备第二层 A 的权重。':'图 2　假想串行基线，只展示 A。两视图独立排版，不能按图宽推算加速比。'}
+el('pipe').onclick=()=>draw(true);el('serial').onclick=()=>draw(false);draw(true);
+function update(){let a=+el('a').value,b=+el('b').value,c=+el('cap').value,vals=['0','16','32','全部完成'];el('oa').textContent=vals[a];el('ob').textContent=vals[b];el('ready').textContent=(a?'34 可读':'34 等待')+' · '+(b>=2?'35 可读':'35 等待')+'　'+(a&&b>=2?'可以归约 Token 17':'尚不能归约 Token 17');el('oc').textContent=c;let n=8*Math.ceil(c/256);el('result').textContent='8 × ceil('+c+' / 256) = '+n+' 个预计 M 块　→　'+(n<=16?'低延迟模式':'普通模式')}
+document.querySelectorAll('input').forEach(i=>i.oninput=update);for(let [id,c] of [['less',512],['more',513]])el(id).onclick=()=>{el('cap').value=c;update()};update();
+function track(){el('progress').style.width=100*scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight)+'%';let section=[...document.querySelectorAll('section')].filter(x=>x.getBoundingClientRect().top<150).pop();document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',section&&a.hash==='#'+section.id))}
+addEventListener('scroll',track,{passive:true});track()
+</script></body></html>
