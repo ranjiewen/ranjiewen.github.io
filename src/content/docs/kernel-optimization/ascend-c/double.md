@@ -1,7 +1,8 @@
 ---
-title: Ascend C 双缓冲的收益边界
+title: Ascend C 双缓冲 · 缓冲区生命周期与收益边界
 sidebar:
-  label: Ascend C · Ascend C 双缓冲的收益边界
+  label: 双缓冲优化
+  order: 20
 ---
 
 2026-12-16 · Ascend C · 示例笔记

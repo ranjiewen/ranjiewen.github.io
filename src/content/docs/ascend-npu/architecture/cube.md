@@ -1,7 +1,8 @@
 ---
-title: Cube 与 Vector 如何重叠执行？
+title: 昇腾 Cube 与 Vector · 矩阵乘分块流水与归约限制
 sidebar:
-  label: 硬件架构 · Cube 与 Vector 如何重叠执行？
+  label: Cube 与 Vector 流水
+  order: 20
 ---
 
 2026-12-24 · 硬件架构 · 示例笔记

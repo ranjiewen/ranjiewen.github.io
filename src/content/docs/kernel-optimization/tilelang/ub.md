@@ -1,7 +1,8 @@
 ---
-title: TileLang 在 Ascend 950 上的 UB 流水设计
+title: TileLang Ascend 950 · UB 空间预算与流水级数选择
 sidebar:
-  label: TileLang · TileLang 在 Ascend 950 上的 UB 流水设计
+  label: UB 预算与流水
+  order: 30
 ---
 
 2026-12-26 · TileLang · 示例笔记

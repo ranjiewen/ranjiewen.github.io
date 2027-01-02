@@ -1,7 +1,8 @@
 ---
-title: 从一条离散访存读懂昇腾 950 SIMT 与 Triton 编译链
+title: Triton Ascend 950 · SIMT 离散访存与编译链
 sidebar:
-  label: 昇腾 950 SIMT 编译链
+  label: 950 SIMT 编译链
+  order: 30
 ---
 
 2026-12-28 · NPU 算子开发 · 编译器源码分析
@@ -254,7 +255,7 @@ _compile_option_list += [f"--num-warps={opt.num_warps}"]
 
 要确认哪些操作实际会进入 SIMT，先读 [scan_simt_route.mlir](https://github.com/triton-lang/triton-ascend/blob/a5dffc25a21ea2b83a2560811c68be5effa59ae1/third_party/ascend/unittest/Conversion/950PR/TritonToLinalg/scan_simt_route.mlir)。这个测试对同一份输入分别打开和关闭 `compile-on-910-95`，用 FileCheck 检查转换后的函数属性。
 
-```mlir
+```text
 // ON-CHECK-LABEL: func.func @cumsum_1d_f32
 // ON-CHECK-SAME: parallel_mode = "mix_simd_simt"
 // OFF-CHECK-LABEL: func.func @cumsum_1d_f32
@@ -339,7 +340,7 @@ optimizeThroughLayoutAssignment(pm, options);
 
 换一个便于画图的 `[4, 128]` 张量，假设使用以下示意布局。
 
-```mlir
+```text
 #blocked = #ttg.blocked<{
   sizePerThread = [1, 4],
   threadsPerWarp = [1, 32],

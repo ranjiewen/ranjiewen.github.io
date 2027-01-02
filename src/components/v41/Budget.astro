@@ -1,0 +1,161 @@
+---
+const options=[
+  ['EP',[8,16,32,64],16],
+  ['额外专家下限',[0,32,64],32],
+  ['驻留长度（Ki token）',[4,16,32,64,128,256,512,1024],128],
+  ['主 KV（B / 位置）',[288,528],288],
+  ['其他常驻与余量（GiB）',[4,8,12,16,24,32,48,64],16],
+  ['激活及工作区峰值（GiB）',[2,4,8,12,16,24,32],8]
+] as const
+---
+<div class="di-budget not-content">
+  <strong>Decode 容量试算 · CP1 · 单 rank · 无前缀共享</strong>
+  <div class="fields">{options.map(([label,values,defaultValue])=><label>{label}<select>{values.map(n=><option selected={n===defaultValue}>{n}</option>)}</select></label>)}</div>
+  <div aria-live="polite">
+    <p></p>
+    {[96,144].map(cap=><section>
+      <b>{cap} GiB</b> <output></output>
+      <div class="bar">{Array.from({length:5},()=> <i></i>)}</div>
+      <small></small>
+    </section>)}
+  </div>
+  <div class="legend">{['路由专家','其余已算权重','其他及余量','激活峰值','KV 与状态'].map(label=><span><i></i>{label}</span>)}</div>
+  <div class="math">
+    <h5>① 每卡权重 W <span data-total></span></h5>
+    <p>专家槽数 = ⌈(384 + 冗余下限) / EP⌉ = <b data-slots></b>。F(x) = x × (1 + 1/1024) B，计入 FP8 的块 scale。条长表示占已算权重的比例。</p>
+    <div data-weights></div>
+    <h5>② 一块 KV → 一条请求 → 整个池</h5>
+    <p>A(x, a) = ⌈x / a⌉ × a。每层分别对齐 Index K 与主 KV，最后对齐整个块。</p>
+    <div class="block-map" aria-label="单块各层占比，紫色为 Index K，青色为主 KV">
+      {[2,8,14,20].map(id=><div><b>L{id}</b><div><i></i><i></i></div></div>)}
+    </div>
+    <small>紫色为 Index K，青色为主 KV。各层宽度按块内有效字节绘制，尾部对齐另计。</small>
+    <div data-blocks></div>
+    <label>目标并发 n（条 / rank）
+      <input type="number" required min="1" max="65536" step="1" value="128" data-n />
+    </label>
+    <div data-pool></div>
+    <h5>③ 激活张量 · 按有效行数估算</h5>
+    <p>每个张量的逻辑字节数 = 各维度乘积 × 每元素字节数 + scale。默认展示本卡 128 行、均衡接收 768 行的示例，两个输入可以独立调整。</p>
+    <div class="fields">
+      <label>本步行数 T<input type="number" required min="1" max="131072" value="128" data-t /></label>
+      <label>本卡专家接收行数 R<input type="number" required min="0" max="16777216" value="768" data-r /></label>
+    </div>
+    <div data-live></div>
+    <p>条长相对最大单项。以有本地索引的层为例，分配时间会错开，融合也可能消除中间结果。实际峰值 = maxₜ(时刻 t 的存活激活 + 工作区)。上方的峰值预算已覆盖这部分，以下合计不会再加这些条目。</p>
+    <h5>④ 目标并发下的单卡占用</h5>
+    <p>H(n) = 权重 W + 其他常驻及余量 + 激活与工作区峰值 + 缓存池。每条横线占满表示达到该档容量，红色表示超限。</p>
+    <div data-result aria-live="polite"></div>
+  </div>
+  <noscript>需要 JavaScript 才能试算。下文给出计算公式。</noscript>
+</div>
+<script>
+  import {activations,budget} from './model'
+  const root=document.querySelector<HTMLElement>('.di-budget')!
+  function update(){
+    const [ep,extra,k,width,other,peak]=Array.from(root.querySelectorAll('select'),s=>Number(s.value))
+    const m=budget(ep,extra,k*1024,width,other,peak)
+    root.querySelector('p')!.textContent='每层本卡 '+m.slots+' 个路由专家槽 · 权重小计 '+m.weights.toFixed(2)+' GiB · 每请求块载荷 '+(m.request/2**20).toFixed(2)+' MiB'
+    root.querySelectorAll('section').forEach((row,i)=>{
+      const cap=i?144:96,n=m.fit(cap),used=m.used(Math.max(0,n))
+      row.querySelector('output')!.textContent=n<0?'基础预算已超限':'条件上限 '+n+' 条 / rank'
+      const values=[m.routed,m.base,other,peak,used-m.weights-other-peak]
+      row.querySelectorAll('i').forEach((el,j)=>{el.style.width=100*values[j]/Math.max(cap,used)+'%';el.title=values[j].toFixed(2)+' GiB'})
+      row.querySelector('small')!.textContent=values.map(x=>x.toFixed(2)).join(' + ')+' ≈ '+used.toFixed(2)+' GiB · '+(n<0?'超出 '+(used-cap).toFixed(2):'再加 1 条超出 '+(m.used(n+1)-cap).toFixed(3))+' GiB'
+    })
+    const GiB=2**30
+    const num=(x:number)=>x.toLocaleString('en-US')
+    const gib=(bytes:number)=>(bytes/GiB).toFixed(3)+' GiB'
+    const target=(key:string)=>root.querySelector<HTMLElement>('[data-'+key+']')!
+    root.querySelectorAll<HTMLElement>('.block-map>div').forEach((part,index)=>{
+      part.style.flex=String(index===3?2:1)
+      const bars=part.querySelectorAll('i')
+      bars[0].style.flex='68'
+      bars[1].style.flex=String(width)
+    })
+    const inputs=Array.from(root.querySelectorAll('input'))
+    if(inputs.some(e=>!e.validity.valid||e.value==='')){
+      for(const key of ['total','slots','weights','blocks','pool','live'])target(key).replaceChildren()
+      target('result').textContent='请按输入框范围填写整数。'
+      return
+    }
+    const [n,t,r]=inputs.map(e=>e.valueAsNumber)
+    function line(box:HTMLElement,name:string,expr:string,value:string,fraction?:number){
+      const item=document.createElement('div')
+      item.className='di-metric'
+      for(const [tag,txt] of [['b',name],['strong',value],['code',expr]]){
+        const el=document.createElement(tag)
+        el.textContent=txt
+        item.append(el)
+      }
+      if(fraction!==undefined){
+        const meter=document.createElement('div')
+        const fill=document.createElement('div')
+        fill.style.width=Math.min(100,100*fraction)+'%'
+        meter.append(fill)
+        item.append(meter)
+      }
+      box.append(item)
+    }
+    target('slots').textContent='⌈(384 + '+extra+') / '+ep+'⌉ = '+m.slots
+    target('total').textContent=gib(m.weights*GiB)
+    const [weights,blocks,pool,live,result]=['weights','blocks','pool','live','result'].map(target)
+    for(const box of [weights,blocks,pool,live,result])box.replaceChildren()
+    for(const [name,formula,bytes] of m.parts)line(weights,name,formula,gib(bytes),bytes/(m.weights*GiB))
+    for(const positions of [64,128]){
+      line(blocks,positions===64?'C2 · 每个源层':'C1 · 每个源层','A('+positions+' × 68, 32) + A('+positions+' × '+width+', 32)',num(m.segment(positions))+' B')
+    }
+    line(blocks,'块尾对齐补齐',num(m.block)+' − (3 × '+m.segment(64)+' + '+m.segment(128)+')',num(m.block-3*m.segment(64)-m.segment(128))+' B')
+    line(blocks,'物理块','A(3 × '+m.segment(64)+' + '+m.segment(128)+', '+m.alignment+')',num(m.block)+' B')
+    line(blocks,'单请求长程 KV','⌈'+num(k*1024)+' / 128⌉ × '+num(m.block)+' B',(m.request/2**20).toFixed(3)+' MiB')
+    line(blocks,'单槽窗口与压缩状态','A(40 × A(129 × 528, 32) + 3 × 2 × 2 × 512 × 4, 1056)',num(m.state)+' B')
+    line(pool,'长程 KV',n+' × '+num(m.request)+' B',gib(n*m.request),n*m.request/m.cache(n))
+    line(pool,'状态池','(⌊1.2 × '+n+'⌋ + 1) × '+num(m.state)+' B = '+m.stateSlots(n)+' 槽 × '+num(m.state)+' B',gib(m.stateSlots(n)*m.state),m.stateSlots(n)*m.state/m.cache(n))
+    line(pool,'缓存池合计',num(m.cache(n))+' B ÷ 2³⁰',gib(m.cache(n)))
+    const tensors=activations(t,r)
+    const max=Math.max(...tensors.map(row=>row[2]))
+    for(const [name,formula,bytes] of tensors)line(live,name,formula,(bytes/2**20).toFixed(3)+' MiB',bytes/max)
+    const used=m.used(n)
+    line(result,'H('+n+')',[m.weights.toFixed(3),other,peak,(m.cache(n)/GiB).toFixed(3)].join(' + ')+' GiB',gib(used*GiB))
+    for(const cap of [96,144]){
+      const margin=cap-used
+      line(result,cap+' GiB',cap+' − '+used.toFixed(3)+' GiB · 已用 '+(used/cap*100).toFixed(2)+'%',(margin<0?'超出 ':'剩余 ')+gib(Math.abs(margin)*GiB),used/cap)
+      result.lastElementChild!.classList.add(margin<0?'over':'fits')
+    }
+  }
+  root.addEventListener('input',update)
+  update()
+</script>
+<style>
+.block-map,.block-map>div>div{display:flex;gap:3px;text-align:center}
+.block-map>div>div{height:1rem;gap:0;overflow:hidden;border-radius:4px}
+.block-map i:first-child{background:#9464d4}
+.block-map i:last-child{background:#14978c}
+.math input:invalid{outline:2px solid #d64e47}
+.math h5{margin:1.5rem 0 .6rem;font-size:1rem;color:var(--blue)}
+.math h5 span{float:right}
+.math p{font-size:.84rem;color:var(--sl-color-gray-2)}
+.math input{color:inherit;border-radius:.45rem;background:var(--sl-color-bg);border:1px solid var(--line);padding:.45rem;font:inherit;min-width:0}
+.math :global(.di-metric){display:grid;grid-template-columns:1fr auto;align-items:baseline;column-gap:.6rem;margin:.85rem 0}
+.math :global(.di-metric strong){color:var(--blue);font-variant-numeric:tabular-nums}
+.math :global(.di-metric code){grid-column:1/-1;font-size:.81rem;white-space:normal;overflow-wrap:anywhere;background:none;padding:.2rem 0;color:var(--sl-color-gray-2)}
+.math :global(.di-metric>div){grid-column:1/-1;height:.45rem;border-radius:.3rem;background:var(--wash);overflow:hidden}
+.math :global(.di-metric>div>div){height:100%;background:#4772de}
+.math [data-live] :global(.di-metric>div>div){background:#d98b24}
+.math [data-pool] :global(.di-metric>div>div),.math :global(.fits>div>div){background:#14978c}
+.math :global(.over>div>div){background:#d64e47}
+
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:.75rem;margin-top:.75rem;font-size:.8rem}
+label{display:flex;flex-direction:column;justify-content:space-between;gap:.3rem}
+section{margin:1rem 0}
+.bar,.legend{display:flex;gap:0}
+.bar{height:1rem;margin:.4rem 0;border-radius:4px;overflow:hidden;background:var(--wash)}
+.legend{flex-wrap:wrap;gap:.75rem;font-size:.76rem}
+.legend i{display:inline-block;width:.65rem;height:.65rem;border-radius:2px;margin-right:.3rem}
+.bar i:first-child,span:first-child i{background:#4772de}
+.bar i:nth-child(2),span:nth-child(2) i{background:#9464d4}
+.bar i:nth-child(3),span:nth-child(3) i{background:#8894a5}
+.bar i:nth-child(4),span:nth-child(4) i{background:#d98b24}
+.bar i:nth-child(5),span:nth-child(5) i{background:#14978c}
+output{font-weight:700;color:var(--blue);float:right}
+</style>

@@ -1,9 +1,9 @@
 ---
-title: SGLang on Ascend 常用命令手册
+title: SGLang Ascend · 服务启动、精度评测、性能压测与 PD 分离命令
 description: 从启动昇腾容器到服务验证、GSM8K 精度评测、并发压测和单机双卡 PD 分离。
 sidebar:
-  label: SGLang · Ascend 常用命令
-  order: 1
+  label: 昇腾部署与压测
+  order: 10
 ---
 
 2026-12-28 更新 · Ascend 950 PR/DT · Bash · 持续维护

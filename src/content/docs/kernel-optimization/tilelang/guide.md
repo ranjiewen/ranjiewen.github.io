@@ -1,8 +1,8 @@
 ---
-title: 基于昇腾的高性能 TileLang 算子开发指南
+title: TileLang Ascend · 高性能算子开发指南
 sidebar:
-  label: TileLang 算子开发指南
-  order: 2
+  label: 昇腾算子开发
+  order: 20
 ---
 
 2026-12-27 · TileLang · Ascend NPU

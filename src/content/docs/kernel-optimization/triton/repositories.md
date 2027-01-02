@@ -1,8 +1,8 @@
 ---
-title: Triton 算子地图与 Ascend 迁移参考
+title: Triton 算子仓库 · 实现索引与昇腾迁移参考
 sidebar:
-  label: Triton 算子地图与 Ascend 迁移
-  order: 2
+  label: 算子仓库索引
+  order: 60
 ---
 
 2026-12-16 · 21 个外部仓库与本地 sgl-kernel-npu

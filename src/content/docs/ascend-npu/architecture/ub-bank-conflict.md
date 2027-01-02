@@ -1,7 +1,8 @@
 ---
-title: 昇腾 UB Bank Conflict 实战：从地址映射到矩阵转置优化
+title: 昇腾 UB Bank Conflict · 地址映射与矩阵转置优化
 sidebar:
-  label: UB Bank 冲突与 Padding
+  label: UB Bank 冲突
+  order: 30
 ---
 
 2026-12-28 · 更新于 2026-12-29 · Ascend NPU · 硬件架构

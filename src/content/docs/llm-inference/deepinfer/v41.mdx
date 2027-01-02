@@ -1,0 +1,235 @@
+---
+title: DeepInfer 适配 DeepSeek V4.1 Flash · 计算图、量化与显存建模
+description: 逐层切换 40 层的计算图，追踪 Attention、Indexer、mHC 与 MoE 的输入、操作数和输出，拆解缓存、量化与 950DT 显存预算。
+sidebar:
+  label: V4.1 Flash 整网分析
+  order: 20
+---
+
+import Flow from '../../../../components/v41/Flow.astro'
+import Budget from '../../../../components/v41/Budget.astro'
+
+[DeepInfer 70081482](https://github.com/deepseek-ai/DeepInfer/tree/700814822b63fd04b73146b7deb346380cd90351) · [Flash-1017 模型配置](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/raw/main/config.json) · 950DT 文本推理 · 源码推导，未实机测量
+
+**为什么 L24 要重新做 TopK，却不用再生成一份长上下文 KV？** 这层改变了查询和打分权重，检索的仍是 L20 写入的两张表。理解这件事，要把「谁产生数据」「谁选择位置」「谁使用结果」分开看。下面从一个请求开始，最后把这三种角色换算成单卡字节数。
+
+## 1. 沿一批 token 读计算图
+
+先选 **Attention → L2 → L24 → L25**，观察投影宽度和缓存来源。再切换 **MoE**，看同一批行怎样分派给不同专家。层号从 0 开始。图中线性层一律按 `X @ Wᵀ` 表示，权重写成 `[输出维, 输入维]`。图上每行是一个逻辑操作，融合后可以一次执行多行。
+
+总览图下可展开每个模块，按箭头从上往下读。同一行并列的是分支或共同操作数。选择 **L14 → 整网与 mHC** 可查看 Engram，选择 **MoE → 展开全部** 可对照共享与路由专家。
+
+<Flow />
+
+**读图约定**　T 是当前 rank 的有效输入行数。示例采用 CP1、关闭投机与 YoCo 行裁剪，Prefill 取一条请求的最后一片，Decode 每条请求提供一行。图中未展开 padding 和物理转置。启用裁剪时，后段的 T 要换成保留行数。M 是本步新完成的压缩位置，N 是某请求截至当前位置已完成的位置总数，C 是本次参与打分的候选数。Rₑ 是专家 e 实际接收行数。
+
+### 1.1 整网与 mHC
+
+以 T = 128 为例，查表得到 `[128,5120]`，展开成 `[128,4,5120]`。四路残差占 5 MiB（BF16），交给 Attention 的单路输入只占 1.25 MiB。mHC 把四路展平到 20480 维，投影得到每行 24 个系数，拆成 4 个 pre、4 个 post 和 16 个残差混合系数。对最后一组做 Sinkhorn 归一化，配置为 20 轮。
+
+```text
+R [T,4,5120] ──── pre [T,4] 加权收缩 → X [T,5120] → 子层 Y [T,5120]
+     │                                                    │
+     └─ mix [T,4,4] × R → [T,4,5120]  +  post [T,4,1] × Y[:,None,:]
+                                       ↓
+                                R′ [T,4,5120]
+```
+
+Attention 和 FFN 各执行一次。L1、L14 的 Engram 在残差更新后、下一次 pre 之前介入。2、3、4-gram 各有 8 个头，每头查 256 维，拼成 6144 维，投影到 `(4+1) × 5120` 后门控注入。最后一次采样只需要每条请求的目标行。词表大小 129280，Embedding 与 LM Head 不绑权重。
+
+核对 [decoder_layer.py](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/decoder_layer.py#L109-L148)、[hc.py](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/hc.py#L170-L218) 和 [Engram 参数](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/engram_parameters.py#L50-L65)。
+
+### 1.2 Attention 的两条检索路径
+
+| 主干层 | 除窗口外的 KV | 在哪里重新选位置 | 复用什么 |
+|---|---|---|---|
+| L0–1 | 无 | 无 | 各自的 128 位置滑窗 |
+| L2–7、8–13、14–19 | 每组首层 C2，两行压成一个位置 | L2、8、14 | 组内其余层共享主 KV、Index K、TopK |
+| L20–23 | L20 生成 C1，每行一个位置 | L20 | 同时生成候选块供后续层使用 |
+| L24–39 | 继续读取 L20 | L24、28、32、36 | 各组首层重算 TopK，组内后续三层沿用 |
+
+这里的 C1/C2 指长程路径的压缩倍率。每层还处理自己的窗口。DeepInfer 对 KV、Index K 和索引模块分别查找不晚于本层的最近源层，见[配置转换](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/hugging_face/config.py#L65-L93)。
+
+**沿 L2 跟一遍 128 行 Prefill**。假定从位置 0 开始，C2 生成 64 个有效压缩位置。下图只数有效行，索引数值随每行的因果边界变化。
+
+```text
+X [128,5120]
+ ├─ W [1792,5120] → [128,1792]
+ │   ├─ Qₐ [128,1280] × Wᵀ [1280,36864]
+ │   │   ├─ 主 Q [128,64,512] ──────────────────────────────┐
+ │   │   └─ 索引 Q [128,32,128] ─────────────┐              │
+ │   └─ SWA [128,512] → Norm + RoPE → 窗口 KV ─────────────┤
+ ├─ Gate、A 各 [512,5120] → C2 → Norm → Z [64,512]        │
+ │   ├─ Z × Wkᵀ [512,128] → Norm + RoPE → Kᵢ [64,128] ─┤  │
+ │   └─ Z → RoPE → 主 KV [64,512] ─────────────────────────┤
+ └─ Wα [32,5120] → α [128,32] ─────────────────────────┘  │
+                       ↓                                   │
+          打分 [128,64] → I [128,512] ── 按有效索引读 KV ───┘
+                                         ↓
+          O [128,64,512] → [128,8,4096] → WV → [128,8,1024]
+                                         ↓
+                     [128,8192] × Woᵀ [8192,5120] → [128,5120]
+```
+
+**Indexer 负责找位置。** 对查询 i、候选 j，概念分数为 `Σₕ αᵢₕ · ReLU(Qᵢₕ · Kⱼ)`，省略缩放和量化细节。32 个索引头归约到一个分数。位置表宽度为 512，最后一行至多有 64 个有效压缩位置。短序列可简化选择，逻辑矩阵也可分块计算。L20 另按每 8 个位置的最大分数选最多 2048 块，后续候选路径至多检查 16384 个位置再筛 512 个。
+
+**主 Attention 负责取值。** 64 个主 Q 头共用一个 512 维 KV 头。各行读取窗口和选中的长程位置，做带掩码与 sink 的注意力。主 KV 和 Index K 都来自旋转前的 Z，写入格式各自独立。8 个主头拼为一组，`8 × 512 = 4096`，每组用独立 WV 压到 1024 维，最后拼成 8192 维。L25 沿用 L24 的位置表，Q 升维少了 4096 列，但主 Q 和输出维度保持不变。
+
+实现入口为 [投影与分派](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/attn.py#L298-L389)、[索引筛选](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/index_attn.py#L324-L372) 和 [压缩与写回](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/compress.py#L134-L191)。启用 CP 后，C2 可先本地压缩再通信，C1 对投影做 gather 并恢复顺序。此时本地 Q 行数与写回行数需分开记录。
+
+### 1.3 MoE 的行数为何先增后减
+
+Decode 的 8 行输入会产生 48 个逻辑指派。共享专家始终只处理本地 8 行。路由分支根据 384 个分数和校正偏置选 6 个逻辑专家，对选中权重归一化并乘 1.5，再映射至物理副本。Dispatch 后，本卡可能收到来自多卡的任务，`R = Σ Rₑ`，不能用 48 给接收缓冲区定上限。
+
+每个专家单行有 `2 × 2304` 个 GateUp 输出，SwiGLU 逐元素相乘后收缩到 2304，Down 恢复 5120。Combine 按原 token 合并六路贡献，再与共享分支相加。融合实现可提前应用路由权重，不能在 Combine 重复相乘。参见 [专家与路由参数](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/moe.py)。
+
+## 2. 从有效位置到物理缓存
+
+### 2.1 两个池，四种视图
+
+令 P 为物理块数、B 为块覆盖的原始 token 数、r 为压缩倍率、S 为状态槽数、W 为含回退历史的窗口长度。最后一维标 B 的是字节。实际底层由 uint8 存储切出视图。
+
+| 对象 | 视图或单层逻辑形状 | 数据与 scale | 更新时机 |
+|---|---|---|---|
+| SWA | `[S,W,1,528 B]` | FP8 512 + UE8M0 16 | 每步更新状态池窗口 |
+| 主 KV | `[P,B/r,1,288 B]` | FP4 256 + E4M3 32，每 16 值一组 | C2 完成一组或 C1 新增一行 |
+| Index K | `[P,B/r,1,68 B]` | FP4 64 + UE8M0 4，每 32 值一组 | 从 Z 投影后写入，块内数据和 scale 分区 |
+| C2 状态 | 每槽 `[r+回退数−1,2,512]` | FP32，保存待压缩投影 | 跨 chunk 保留，KProj 不另建索引压缩状态 |
+
+以 **B = 128** 为算例。每个源层先放 Index K，再放主 KV，各段向上对齐 32 B。其余层沿用视图。块末尾按 `lcm(128,288) = 1152` 向上取整。
+
+```text
+物理块 p 的块内偏移（字节，左闭右开）
+L2   [    0, 4352) Index K ×64    [ 4352, 22784) 主 KV ×64
+L8   [22784,27136) Index K ×64    [27136, 45568) 主 KV ×64
+L14  [45568,49920) Index K ×64    [49920, 68352) 主 KV ×64
+L20  [68352,77056) Index K ×128   [77056,113920) 主 KV ×128
+尾部 [113920,114048) 对齐
+```
+
+128 Ki token 需要 1024 块，即 **111.375 MiB / 请求**，另加状态池。切换主 KV 至 FP8 后，每位置 528 B，块末对齐也变为 4224 B。只将 288 替换成 528 而沿用原步长会算错。
+
+### 2.2 跨越块边界
+
+1. 请求已有 127 行，C2 仅完成 63 组。第 128 行到来后，与暂存行组成第 64 组，写入块内下标 63。L2 主 KV 起点相对块首为 `4352 + 63 × 288 = 22496`。
+2. 第 129 行进入下一逻辑块。C1 立即写入新块，C2 先留在状态中。窗口只允许查询可见的最近 128 个位置，物理槽位还包含回退历史。
+3. Decode 通过请求块表找到物理块 p，再用 `p × block_stride + 层偏移 + 位置偏移` 定位主 KV。Index K 的 scale 另按块布局寻址。Prefill 可以直接消费本轮临时值，不能假定刚写的每一行都必须从 HBM 重新读回。
+4. 请求结束后，调度器管理块与槽的归还。若启用前缀复用，按同一池实际唯一物理块统计，私有状态另计。命中 95% 不能直接推出显存减少 95%。
+
+核对 [分配与复用](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/worker/cache_engine.py#L369-L433)、[状态池](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/worker/cache_engine.py#L200-L246) 与[回退历史](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/environ.py#L232-L235)。
+
+## 3. 量化在哪里发生，融合到哪里结束
+
+### 3.1 按消费方确定精度
+
+| 模块 | 权重或参数 | 输入 → 输出与下一步 |
+|---|---|---|
+| Embedding / LM Head | BF16，独立两份 | ID → BF16，末端 BF16 → 词表 logits |
+| mHC / RMSNorm | 混合参数 FP32，Norm 通常 BF16 | BF16 残差 → BF16 或 FP8 + scale |
+| Engram | 表与 KV 投影 FP8，门控保留较高精度 | 哈希查表 → 量化投影 → BF16 残差 |
+| Q A/B、窗口投影 | E4M3 | 动态 FP8 → BF16 → Norm / RoPE，窗口再写 FP8 |
+| PackedWkv | BF16 | BF16 → C2 投影可输出 FP32 → BF16 → 主缓存 FP4 或 FP8 |
+| Index Q / K / α | Q 投影 FP8，K 和 α 投影 BF16 | Q、K 量化为 FP4，α 保留 BF16，位置输出 int32 |
+| 主 Attention 与 WV/O | Attention 读取量化 KV，WV/O 用 FP8 权重 | context 可直接输出 FP8 + scale，最终 BF16 |
+| Router | BF16，校正偏置 FP32 | BF16 → 路由 ID 和权重 |
+| 共享专家 | W8A8 | 动态 FP8 → SwiGLU → 重新量化 → Down |
+| 路由专家 | W4A8 | MXFP8 分发，FP4 专家权重，合并路径可用 BF16 |
+
+普通 FP8 权重按 checkpoint 的 32×32 块计算 scale，动态激活按每行 32 个通道一组。路由专家两个 E2M1 值打包进一个字节，每 32 个 K 元素附一个 UE8M0。Ascend 路径可把两个 scale 字节放入一个 int16 容器。容器类型、数值格式和累加精度要分列记录。更多后端与逐项证据见[量化及算子实现分析](/llm-inference/deepinfer/ascend950dt-quantization-operators/)。
+
+### 3.2 用接口说明融合边界
+
+下表用逻辑接口描述输入输出，省略流与调度元数据。不同后端的物理 ABI 以固定版本绑定为准。
+
+| 融合单元 | 主要操作数 → 输出 | 约束与回退 |
+|---|---|---|
+| Mega-MHC | 上一子层 BF16 输出、四路残差、混合参数 → 新残差、混合系数与归一化输入 | 要求四路及 K 对齐，Engram 在 post 与 pre 之间介入时需拆开 |
+| QKV LoRA | X、两级 FP8 权重及 scale、Norm 参数 → 主 Q、可选索引 Q、窗口 KV | Decode 特化，联合投影宽 1792，Q B 宽 32768 或 36864。输入来源不同则拆投影 |
+| Norm / RoPE / Attention / Cast | Q、位置、KV 视图、索引、sink → 分组 context 与 scale | 按 head 与后端能力分派，回退时显式逆 RoPE 和 cast |
+| Mega Gate | BF16 X、Gate、校正偏置、映射 → 两个 `[T,6]` 路由张量 | 包含物理专家映射，专家计算在边界外 |
+| MegaMoE | 量化行、指派、权重、专家分片、通信缓冲 → `[T,5120]` 路由结果 | 需满足通信域与缓冲容量，拆分路径为 Dispatch、专家计算、Combine |
+
+以 [WV/O 的实际调用](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/v41f_projections.py#L23-L50) 为例，调用方预分配 BF16 out。
+
+```python
+deep_gemm.experimental.v41f_wv_o_proj(
+    (context_fp8, context_sf),   # E4M3 [T,8,4096] + scale
+    (wv_weight, wv_sf),         # E4M3 [8,1024,4096]，逻辑形状
+    (o_weight, o_sf),           # E4M3 [5120,8192]，逻辑形状
+    out,                        # BF16 [T,5120]
+)
+```
+
+NPU 分支要求 32 核预算匹配，T 为正、非 Prefill、关闭 batch invariant、无输出 bias、非 FP32 输出，且后端符号、上游融合与 FP8 einsum 输出选项可用。任一条件失败则走[拆分分支](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/attn.py#L201-L244)。
+
+拆分路径显式生成 `[T,8,1024]`。T = 8 时，仅 FP8 数据就有 64 KiB，另有 2048 个 scale 字节。融合省去 Python 侧这次分配，实际 HBM 流量与峰值还要检查内核 workspace。验证时使用相同输入分别跑两条路径，核对输出误差、非有限值、kernel 名和峰值，不能根据函数存在就认定运行时命中。
+
+## 4. 950DT 96G 与 144G 的容量边界
+
+**先看约束再读数字。** 下图模拟单 rank 的稳态 Decode，按 96 / 144 GiB 做敏感性分析。实机应以设备报告的可用字节替换标称预算。默认的 16 GiB 其他常驻与余量、8 GiB 临时峰值是可调假设。输出没有计入延迟目标、调度器硬限制和加载峰值，不能当作上线并发。
+
+上方两条堆叠图回答“最多能放多少条”。下方四步拆解回答“指定并发能否放下”。先调 EP 和主 KV 格式，再改目标并发 n。激活示例中的 T、R 分别表示实际计算行数与本卡路由接收量，独立于第一章的演示。
+
+<Budget />
+
+### 4.1 静态权重怎么算
+
+采用 CP1、DP = EP、Engram 并行度等于 EP。一个逻辑专家包含 `3 × 5120 × 2304` 个权重，FP4 数据和 scale 共 **17.9296875 MiB**。Top6 决定计算量，常驻权重按实际分配槽数算。
+
+| 项目 | 每卡统计方法 |
+|---|---|
+| 路由专家 | 40 × ceil((384 + 冗余下限) / EP) × 单专家字节 |
+| 共享专家 | 40 份完整 FP8 专家，普通 FP8 按每参数 1 + 1/1024 B 计 |
+| Attention | 40 组 Q A + SWA、主 Q B、WV/O，8 组索引 Q B，另计 7 个 512 维压缩投影、4 份 Index K 和 8 份 α 投影 |
+| 词表与 Gate | 两张 BF16 词表和 40 个 BF16 路由矩阵 |
+| Engram | 两表各按 256 行对齐，假设 256 B 数据行按 EP 切分、每行 8 B scale 完整保留，另计两份 FP8 融合投影 |
+
+Engram 使用配置中的 384006168、384016682 行。[参数加载](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/engram_parameters.py#L19-L40)和[运行时交接](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/model_executor/models/v4_modules/engram.py#L221-L232)存在不同的存储生命周期。图中假设分片驻留 HBM，scale 副本按 gather 后估算，需按实际 userbuffer 校准。其他常驻项覆盖 Norm、mHC、小参数、后端重排差额、图、通信、碎片和安全余量。示例不加载草稿与视觉模型。
+
+### 4.2 缓存和峰值如何限制并发
+
+设每条请求驻留 L 个 token，规划 `max_num_seqs = n`，块大小 128，关闭投机，回退保留 1 行。令 align 表示向上取整到指定字节倍数。
+
+```text
+每槽 = align(40 × align(129 × 528, 32) + 3 × 2 × 2 × 512 × 4, 1056)
+     = 2,749,824 B
+槽数 = floor(1.2 × n) + 1
+需求 = n × ceil(L / 128) × 块字节 + 槽数 × 每槽
+峰值 = 权重小计 + 其他常驻与余量 + 需求 + 同时存活的激活与工作区峰值
+```
+
+计算器寻找满足预算的最大整数 n，并检查 n + 1。它为新实例按需规划池大小。对于已经启动的实例，先查物理池的空闲块和槽，再做接纳判断，已分配池内的页不能再次加到峰值。若改变 n 也改变捕图档位或通信缓冲，需重新测量峰值后分档求解。
+
+**怎样估激活**　以 T = 4096 的 Prefill 为例，四路 BF16 残差为 160 MiB，BF16 主 Q 为 256 MiB，若额外物化 32 个索引头的 BF16 Q，增加 32 MiB。每 1024 行专家接收任务若物化 BF16 GateUp 输出，另需 9 MiB。索引打分只按同时存活的分块数计。逐时间点相加后取最大值，不能把每个算子的峰值全部累加。Decode 需按实际 batch、通信接收偏斜和捕图档位另测。
+
+### 4.3 手算一遍默认配置
+
+取 EP16、额外专家下限 32、128 Ki token、FP4 主 KV，目标并发 128。下面均按单 rank 计算，1 GiB = 2³⁰ B。
+
+```text
+每层专家槽数  ceil((384 + 32) / 16) = 26
+    ↓
+路由权重     40 × 26 × 3 × 5120 × 2304 × (1/2 + 1/32) B
+    +        共享专家、投影、词表、Router 与 Engram
+    ↓
+权重小计 W   44.399 GiB
+    │
+    │        每条长程 KV = 1024 块 × 114048 B
+    │        状态池槽数  = floor(1.2 × 128) + 1 = 154
+    │                     ↓
+    ├─ 缓存  (128 × 1024 × 114048 + 154 × 2749824) / 2³⁰ ≈ 14.316 GiB
+    ├─ 常驻与余量 16 GiB
+    └─ 激活及工作区峰值 8 GiB
+                          ↓
+             H(128) ≈ 82.716 GiB（用未舍入值求和）
+             ├─ 96 GiB  剩余约 13.284 GiB
+             └─ 144 GiB 剩余约 61.284 GiB
+```
+
+求并发上界时固定其他条件，找满足 `H(n) ≤ 设备预算 < H(n+1)` 的最大整数 n。上例对应 246 条与 675 条。请求数变化时，状态槽按阶梯增长。若希望复算第 247 条为何越界，可以将目标并发从 246 改到 247，观察状态池与 96 GiB 余量。
+
+### 4.4 选择并行配置与实测起点
+
+[上游示例](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/examples/README.md#L155-L169)分别以 EP8/CP1 测 Prefill、EP64/CP1 测 Decode。要比较卡数收益，应固定阶段、长度和冗余策略。[并行配置](https://github.com/deepseek-ai/DeepInfer/blob/700814822b63fd04b73146b7deb346380cd90351/deepinfer/config.py#L171-L193)默认 DP 为 `max(1, EP // CP)`。例如 EP8/CP2 默认 DP4，在 Engram 并行度为 8 时共用 8 卡。CP 组共同完成一条请求，不能把各 rank 并发重复求和，也不能把窗口、压缩 KV 和复制权重统一除以 CP。
+
+建议先按 4K、32K、128K 分桶，分开测冷请求和 95% 共享前缀。Prefill 扫每步 token 预算，Decode 从小 batch 逐档增加，记录最紧张 rank 的权重加载、预热、捕图与运行峰值。最终取显存、可用槽、调度上限和满足 TTFT / TPOT 目标的并发中的最小值。PD 分离还需确定 P 侧供给速率和 KV 传输能否持续支撑 D 侧。没有这些数据时，图中数值只回答容量问题。

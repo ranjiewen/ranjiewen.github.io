@@ -1,8 +1,8 @@
 ---
-title: TileLang 目标架构：GPU 与 Ascend NPU
+title: TileLang 目标架构 · GPU 与 Ascend NPU 对比
 sidebar:
-  label: TileLang 目标架构
-  order: 1
+  label: GPU 与 NPU 架构
+  order: 10
 ---
 
 2026-12-26 · TileLang · 架构图解

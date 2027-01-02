@@ -1,7 +1,8 @@
 ---
-title: Matmul + RMSNorm 的分核选择
+title: Ascend 950 CCE · Matmul 与 RMSNorm 融合分核方案
 sidebar:
-  label: CCE · Matmul + RMSNorm 的分核选择
+  label: Matmul + RMSNorm
+  order: 20
 ---
 
 2026-12-22 · CCE · 更新于 2026-12-27

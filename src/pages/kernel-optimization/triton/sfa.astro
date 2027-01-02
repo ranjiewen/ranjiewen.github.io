@@ -1,0 +1,6 @@
+---
+import { readFile } from 'node:fs/promises'
+
+const article = await readFile('public/kernel-optimization/triton/sfa.html', 'utf8')
+return new Response(article, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+---

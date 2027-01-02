@@ -1,8 +1,8 @@
 ---
-title: CCE 算子开发指南：从单核验证到接入 sgl-kernel-npu
+title: CCE 算子开发 · 单核验证与 sgl-kernel-npu 接入
 sidebar:
-  label: CCE 算子开发指南
-  order: 1
+  label: 算子开发入门
+  order: 10
 ---
 
 2026-12-28 更新 · CCE · Ascend NPU

@@ -1,7 +1,8 @@
 ---
-title: SGLang 中的 KDA ReplaySSM 与 GDN 延迟合并机制
+title: SGLang ReplaySSM · KDA 状态提交与 GDN 延迟合并
 sidebar:
-  label: KDA 与 Lazy ReplaySSM
+  label: ReplaySSM 延迟合并
+  order: 50
 ---
 
 2026-12-27 · SGLang · 线性注意力与投机解码

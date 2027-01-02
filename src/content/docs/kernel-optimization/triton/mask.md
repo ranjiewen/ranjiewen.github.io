@@ -1,7 +1,8 @@
 ---
-title: Triton 尾块的掩码与归约
+title: Triton 尾块处理 · 掩码填充与归约边界
 sidebar:
-  label: Triton · Triton 尾块的掩码与归约
+  label: 尾块掩码与归约
+  order: 20
 ---
 
 2026-12-17 · Triton · 示例笔记

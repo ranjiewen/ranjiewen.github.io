@@ -1,7 +1,8 @@
 ---
-title: DeepInfer Ascend 950DT 优化与 DeepSeek V4.1 量化及算子实现分析
+title: DeepInfer 适配 DeepSeek V4.1 · Ascend 950DT 量化与算子实现
 sidebar:
-  label: Ascend 950DT 量化与算子实现
+  label: V4.1 量化与算子
+  order: 30
 ---
 
 2026-12-02 · Ascend 950DT · [DeepInfer 70081482](https://github.com/deepseek-ai/DeepInfer/tree/700814822b63fd04b73146b7deb346380cd90351)

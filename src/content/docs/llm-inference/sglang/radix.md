@@ -1,7 +1,8 @@
 ---
-title: SGLang Radix Cache 源码解析：Full KV 页与 Mamba 状态
+title: SGLang Radix Cache · Full KV 页与 Mamba 状态的复用和驱逐
 sidebar:
-  label: SGLang · Radix Cache 与 Mamba
+  label: Radix Cache 与 Mamba
+  order: 20
 ---
 
 2026-12-28 更新 · [SGLang 283b26ca][sha] · 源码静态分析

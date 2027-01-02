@@ -1,7 +1,8 @@
 ---
-title: DeepInfer 的环形状态缓存
+title: DeepInfer 环形状态缓存 · 槽位映射与跨界验证
 sidebar:
-  label: DeepInfer · DeepInfer 的环形状态缓存
+  label: 环形状态缓存
+  order: 40
 ---
 
 2026-12-23 · DeepInfer · 示例笔记

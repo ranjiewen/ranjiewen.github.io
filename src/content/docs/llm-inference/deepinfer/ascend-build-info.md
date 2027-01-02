@@ -1,7 +1,8 @@
 ---
-title: DeepInfer Ascend 源码编译安装记录
+title: DeepInfer Ascend · 源码编译与安装
 sidebar:
-  label: Ascend 源码编译安装记录
+  label: 昇腾编译安装
+  order: 10
 ---
 
 2026-12-02 · DeepInfer · Ascend 构建

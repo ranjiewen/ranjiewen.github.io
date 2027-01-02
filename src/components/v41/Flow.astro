@@ -1,0 +1,142 @@
+---
+import {layer} from './model'
+---
+<div class="di-flow not-content">
+  <div class="di-tools">
+    <label>阶段<select aria-label="阶段"><option>Prefill</option><option>Decode</option></select></label>
+    <label>本步 T<select aria-label="本步行数">{[1,8,32,128,512,4096].map(n=><option selected={n===128}>{n}</option>)}</select></label>
+    <span id="di-case"></span>
+  </div>
+  <div class="di-grid" role="group" aria-label="选择主干层，编号从零开始">
+    {Array.from({length:40},(_,i)=><button type="button" data-kind={layer(i).ratio} aria-label={'L'+i} aria-pressed={i===2}>{i}</button>)}
+  </div>
+  <div class="di-key"><span>灰 · 仅窗口</span><span>青 · C2</span><span>紫 · C1</span></div>
+  <p id="di-source" aria-live="polite"></p>
+  <div class="di-tabs" role="group" aria-label="计算路径">
+    {['整网与 mHC','Attention','MoE'].map((name,i)=><button type="button" aria-pressed={i===0}>{name}</button>)}
+  </div>
+  <div id="di-fork" tabindex="0" aria-label="数据流图，小屏可左右滚动"></div>
+  <div class="di-tools"><strong>模块计算图</strong><button type="button" id="di-expand">展开全部</button></div>
+  <div id="di-modules"></div>
+  <strong>逐算子输入与输出</strong>
+  <div id="di-steps"></div>
+  <noscript>启用 JavaScript 可切换各层的逐算子 Shape。下文附有静态推导。</noscript>
+</div>
+
+<script>
+  import {layer,trace} from './model'
+  import {diagram} from './diagram'
+  import {modules} from './modules'
+  const root=document.querySelector<HTMLElement>('.di-flow')!
+  const [phase,count]=root.querySelectorAll('select')
+  const map=root.querySelectorAll<HTMLButtonElement>('.di-grid button')
+  const tabs=root.querySelectorAll<HTMLButtonElement>('.di-tabs button')
+  let id=2,tab=0
+  const panel=root.querySelector<HTMLElement>('#di-modules')!
+  const expand=root.querySelector<HTMLButtonElement>('#di-expand')!
+  const expanded=()=>Array.from(panel.querySelectorAll('details')).every(e=>e.open)
+  function label(){expand.textContent=expanded()?'收起全部':'展开全部'}
+  expand.onclick=()=>{
+    const open=!expanded()
+    panel.querySelectorAll('details').forEach(e=>e.open=open)
+    label()
+  }
+  function draw(){
+    const d=phase.selectedIndex===1,t=Number(count.value)
+    const {kv,index,ratio,engram}=layer(id)
+    root.querySelector('#di-case')!.textContent=d?t+' 条请求 × 1 行':'1 条请求 × '+t+' 行'
+    root.querySelector('#di-source')!.textContent='L'+id+(engram?' · Engram':'')+' · SWA 128'+
+      (ratio?' · 主 KV / Index K 来自 L'+kv+' · TopK 来自 L'+index+(id>=24?' · 候选块来自 L20':''):' · 无压缩路径')
+    const steps=root.querySelector('#di-steps')!
+    steps.replaceChildren()
+    function add(parent:HTMLElement,tag:string,value=''){
+      const el=document.createElement(tag)
+      el.textContent=value
+      parent.append(el)
+      return el
+    }
+    const fork=root.querySelector('#di-fork')!
+    diagram(fork,id,t,tab,d)
+    const previous=Array.from(panel.querySelectorAll('details[open]'),el=>el.querySelector('summary')!.textContent)
+    panel.replaceChildren()
+    const diagrams=modules(id,t,d,tab)
+    const preserve=diagrams.some(m=>previous.includes(m.name))
+    diagrams.forEach(({name,levels},i)=>{
+      const detail=add(panel,'details') as HTMLDetailsElement
+      add(detail,'summary',name)
+      detail.open=preserve?previous.includes(name):i===0
+      detail.ontoggle=label
+      for(const level of levels){
+        const line=add(detail,'div')
+        for(const [operation,shape] of level){
+          const node=add(line,'div')
+          add(node,'span',operation)
+          add(node,'code',shape)
+        }
+      }
+    })
+    label()
+    for(const group of trace(id,t,d)[tab]){
+      const box=add(steps,'section')
+      if(group.branch)box.className='parallel'
+      add(box,'strong',group.title)
+      for(const [op,input,action,output] of group.rows){
+        const row=add(box,'div')
+        add(row,'b',op)
+        for(const [label,value] of [['输入',input],['操作数 / 运算',action],['输出',output]]){
+          const col=add(row,'span')
+          add(col,'small',label)
+          add(col,'code',value)
+        }
+      }
+    }
+  }
+  for(const list of [map,tabs])list.forEach((btn,i)=>btn.onclick=()=>{
+    list.forEach(el=>el.setAttribute('aria-pressed',String(el===btn)))
+    if(list===map)id=i
+    else tab=i
+    draw()
+  })
+  phase.onchange=()=>{count.value=phase.selectedIndex?'8':'128';draw()}
+  count.onchange=draw
+  draw()
+</script>
+<style is:global>
+.di-flow,.di-budget{--line:var(--sl-color-hairline-light);--ink:var(--sl-color-white);--blue:var(--sl-color-accent-high);--wash:color-mix(in srgb,var(--blue) 7%,transparent);padding:1rem;border:1px solid var(--line);border-radius:16px;color:var(--ink);font-size:.88rem;line-height:1.55;container-type:inline-size}
+.di-tools,.di-tabs,.di-key{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.di-flow :is(button,select),.di-budget select{font:inherit;color:inherit;background:var(--sl-color-bg);border:1px solid var(--line);border-radius:7px;padding:.35rem .5rem;cursor:pointer}
+.di-flow select{margin-left:.35rem}
+.di-grid{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin:1rem 0 .4rem}
+.di-grid button{padding:.35rem 0;background:var(--wash);font-variant-numeric:tabular-nums}
+.di-grid [data-kind="2"]{background:#139b9026;border-color:#139b9090}
+.di-grid [data-kind="1"]{background:#9560ea22;border-color:#9560ea80}
+.di-flow button[aria-pressed=true]{background:#244bb6;color:white;border-color:#244bb6;font-weight:700}
+.di-flow button:hover{outline:2px solid var(--blue)}
+.di-key,#di-case,.di-flow small{font-size:.76rem;color:var(--sl-color-gray-2)}
+#di-source{font-weight:600;margin:.75rem 0}
+.di-tabs button{flex:1;white-space:nowrap}
+#di-steps section{border-inline-start:3px solid var(--blue);margin-top:1rem}
+#di-steps section.parallel{border-color:#14978c}
+#di-steps strong{display:block;background:var(--wash);padding:.55rem .7rem}
+#di-steps section>div{display:grid;grid-template-columns:1fr 1.45fr 1.8fr 1.55fr;gap:.6rem;padding:.7rem;border-bottom:1px solid var(--line);align-items:center}
+#di-steps code{display:block;background:none;padding:0;white-space:normal;font-size:.8rem;overflow-wrap:anywhere;color:inherit}
+#di-steps span:last-child code,#di-steps b{color:var(--blue);font-weight:650}
+#di-steps span:last-child small:before{content:'→ '}
+#di-fork{margin:1rem 0;overflow-x:auto;color:var(--sl-color-gray-3)}
+#di-fork svg{display:block;width:100%;min-width:560px}
+#di-fork text{fill:var(--sl-color-white);text-anchor:middle}
+#di-modules{margin:.75rem 0 1.5rem}
+#di-modules details{border:1px solid var(--line);border-radius:10px;padding:.65rem;margin:.45rem 0}
+#di-modules summary{cursor:pointer;font-weight:650;color:var(--blue)}
+#di-modules details>div{display:flex;gap:.45rem;position:relative;margin-top:1.6rem}
+#di-modules details>div:first-of-type{margin-top:.7rem}
+#di-modules details>div+div:before{content:'↓';position:absolute;left:50%;top:-1.6rem;transform:translateX(-50%);font-weight:bold;color:var(--blue)}
+#di-modules div>div{flex:1;min-width:0;background:var(--wash);padding:.5rem .2rem;border:1px solid var(--line);border-radius:8px;text-align:center;overflow-wrap:anywhere}
+#di-modules div>div:nth-child(2){background:#109e8c16}
+#di-modules code{display:block;background:none;color:var(--blue);white-space:normal;font-size:.82rem}
+@container (max-width:540px){
+  #di-steps section>div{grid-template-columns:1fr;gap:.3rem}
+  #di-steps span{display:grid;grid-template-columns:6.3rem 1fr}
+  .di-grid{grid-template-columns:repeat(5,1fr)}
+}
+</style>

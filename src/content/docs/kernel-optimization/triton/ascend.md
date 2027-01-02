@@ -1,8 +1,8 @@
 ---
-title: Triton Ascend 入门：架构设计、GPU 与 NPU 对比及调优
+title: Triton Ascend 入门 · GPU 与 NPU 架构差异及调优
 sidebar:
-  label: Triton Ascend 入门
-  order: 1
+  label: 昇腾编程入门
+  order: 10
 ---
 
 2026-12-26 · Triton · Ascend NPU

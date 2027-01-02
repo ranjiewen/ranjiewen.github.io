@@ -1,8 +1,9 @@
 ---
-title: 昇腾 DCache 使用指南：跨核一致性、旁路读写与预取
+title: 昇腾 DCache · 跨核一致性、旁路读写与预取
 description: 通过同一条 64 B 缓存行上的两个写入，理解 Scalar DCache 的写回、DCCI、DSB、旁路读写以及 3510 SIMT 缓存策略。
 sidebar:
-  label: DCache 一致性与访存优化
+  label: DCache 一致性
+  order: 40
 ---
 
 2026-12-28 · 更新于 2026-12-29 · Ascend NPU · 硬件架构 · Ascend C

@@ -1,7 +1,8 @@
 ---
-title: Ascend 950 上的 MegaMoE：通算融合算子实现调研
+title: Ascend 950 MegaMoE · 通算融合算子实现对比
 sidebar:
-  label: MegaMoE · 通算融合算子
+  label: MegaMoE 通算融合
+  order: 10
 ---
 
 2026-12-22 · 更新于 2026-12-28 · 经典算子 · 通算融合 · 推理前向

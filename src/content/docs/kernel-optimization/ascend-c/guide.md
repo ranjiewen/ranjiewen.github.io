@@ -1,8 +1,8 @@
 ---
-title: Ascend C 编程入门：从向量加法到算子开发
+title: Ascend C 编程入门 · 向量加法与算子开发流程
 sidebar:
-  label: Ascend C 编程入门
-  order: 1
+  label: 向量加法入门
+  order: 10
 ---
 
 2026-12-27 · Ascend C · CANN

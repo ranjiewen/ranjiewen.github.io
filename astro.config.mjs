@@ -9,8 +9,31 @@ export default defineConfig({site:'https://ranjiewen.github.io',integrations:[st
  title:'Ranjiewen',defaultLocale:'root',locales:{root:{label:'简体中文',lang:'zh-CN'}},
  sidebar: [
    'archives',
-   section('LLM Inference'),
-   section('Kernel Optimization'),
+   {
+     label: 'LLM 推理',
+     collapsed: true,
+     items: [
+       section('DeepInfer', 'llm-inference/deepinfer'),
+       section('SGLang', 'llm-inference/sglang'),
+     ],
+   },
+   {
+     label: '算子优化',
+     collapsed: true,
+     items: [
+       section('Ascend C', 'kernel-optimization/ascend-c'),
+       section('CCE', 'kernel-optimization/cce'),
+       section('TileLang', 'kernel-optimization/tilelang'),
+       {
+         label: 'Triton',
+         collapsed: true,
+         items: [
+           { autogenerate: { directory: 'kernel-optimization/triton' } },
+           { label: 'SFA 推理算子', link: '/kernel-optimization/triton/sfa/' },
+         ],
+       },
+     ],
+   },
    {
      label: 'Ascend NPU',
      collapsed: true,
@@ -22,13 +45,13 @@ export default defineConfig({site:'https://ranjiewen.github.io',integrations:[st
          collapsed: true,
          items: [
            { autogenerate: { directory: 'ascend-npu/classic-operators' } },
-           { label: 'DeepGEMM MegaMoE · 源码深度解析', link: '/ascend-npu/deepgemm-megamoe/' },
+           { label: 'MegaMoE 源码解析', link: '/ascend-npu/deepgemm-megamoe/' },
          ],
        },
      ],
    },
-   section('Engineering'),
-   section('Others'),
+   section('工程实践', 'engineering'),
+   section('阅读笔记', 'others'),
    'about',
  ],
  customCss:['./src/style.css']

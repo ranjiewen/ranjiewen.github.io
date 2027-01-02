@@ -1,7 +1,7 @@
 ---
-title: 把首次编译移出稳态测量
+title: 性能测试 · 冷启动与稳态计时
 sidebar:
-  label: Benchmark · 把首次编译移出稳态测量
+  label: 冷启动与稳态计时
 ---
 
 2026-12-20 · Benchmark · 示例笔记
