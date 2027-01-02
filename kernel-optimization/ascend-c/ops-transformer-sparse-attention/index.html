@@ -1,0 +1,826 @@
+<!DOCTYPE html><html lang="zh-CN" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Ascend C 稀疏注意力 · ops-transformer 算子选型、Cube / Vector 流水与 MTE2 | Ranjiewen</title><link rel="canonical" href="https://ranjiewen.github.io/kernel-optimization/ascend-c/ops-transformer-sparse-attention/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="Ascend C 稀疏注意力 · ops-transformer 算子选型、Cube / Vector 流水与 MTE2"/><meta property="og:type" content="article"/><meta property="og:url" content="https://ranjiewen.github.io/kernel-optimization/ascend-c/ops-transformer-sparse-attention/"/><meta property="og:locale" content="zh-CN"/><meta property="og:description" content="对照 SFA、Sparse Flash MLA、块稀疏、NSA、Lightning Indexer 与训练反向，从索引语义跟到 Ascend C 数据搬运。"/><meta property="og:site_name" content="Ranjiewen"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="对照 SFA、Sparse Flash MLA、块稀疏、NSA、Lightning Indexer 与训练反向，从索引语义跟到 Ascend C 数据搬运。"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/common.fEyCuzI5.css"><script type="module" src="/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>跳转到内容</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Ranjiewen</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;搜索&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="搜索" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>搜索</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="搜索" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>取消</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.DHozVTZK.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="主要" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>菜单</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="11743h8" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/archives/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>文章归档</span></a></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>LLM 推理</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>DeepInfer</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/ascend-build-info/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾编译安装</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/v41/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>V4.1 Flash 整网分析</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/ascend950dt-quantization-operators/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>V4.1 量化与算子</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/cache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>环形状态缓存</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>SGLang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/ascend-commands/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾部署与压测</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/radix/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Radix Cache 与 Mamba</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/hicache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>HiCache 分层缓存</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/pcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>PCP 与共享前缀</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/kda-replayssm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>ReplaySSM 延迟合并</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>算子优化</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Ascend C</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>向量加法入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/double/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>双缓冲优化</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/ops-transformer-sparse-attention/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>稀疏注意力源码</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>CCE</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>算子开发入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/rms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Matmul + RMSNorm</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>TileLang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/design/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>GPU 与 NPU 架构</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾算子开发</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/ub/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>UB 预算与流水</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Triton</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾编程入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/mask/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>尾块掩码与归约</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-simt/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>950 SIMT 编译链</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-vv-tuning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>950 VV 调优</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-cv-tuning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>950 CV 调优</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/repositories/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>算子仓库索引</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/sfa/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SFA 推理算子</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Ascend NPU</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>硬件架构</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/npu-3510/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>3510 架构与迁移</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/cube/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cube 与 Vector 流水</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/ub-bank-conflict/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>UB Bank 冲突</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/dcache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DCache 一致性</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>HCCL</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/hccl/allreduce-hccl-hcomm-shmem/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>AllReduce 与三仓分工</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/hccl/comm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>通信掩盖率测量</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>经典算子</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/classic-operators/megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MegaMoE 通算融合</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/deepgemm-megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MegaMoE 源码解析</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>工程实践</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="12"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/engineering/ai-infra-resources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>AI Infra 学习地图</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>benchmark</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="13"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/engineering/benchmark/bench/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>冷启动与稳态计时</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>阅读笔记</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="14"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>papers</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="15"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/others/papers/notes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>系统论文阅读方法</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/about/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>关于我</span></a></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>本页内容<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-kernel-全景表" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. Kernel 全景表</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#同一个整数-3可能代表四种地址" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>同一个整数 3，可能代表四种地址</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-从选位置到算注意力" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 从选位置到算注意力</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#21-lightning-indexer-的计算边界" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.1 Lightning Indexer 的计算边界</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#22-压缩与分核" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.2 压缩与分核</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-sfa-与-sparse-flash-mla-如何组织-kv" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. SFA 与 Sparse Flash MLA 如何组织 KV</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#sparse_flash_attention单路稀疏-kv" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>sparse_flash_attention：单路稀疏 KV</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#kv_quant_sparse_flash_attention按行取回打包-kv" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>kv_quant_sparse_flash_attention：按行取回打包 KV</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#kv_quant_sparse_flash_attention_v2先定位执行入口" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>kv_quant_sparse_flash_attention_v2：先定位执行入口</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#sparse_flash_mla原始窗口和压缩历史" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>sparse_flash_mla：原始窗口和压缩历史</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#quant_sparse_flash_mlaq-与-kv-都量化" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>quant_sparse_flash_mla：Q 与 KV 都量化</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#mixed_quant_sparse_flash_mlaq-保持高精度" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>mixed_quant_sparse_flash_mla：Q 保持高精度</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-逐拍读懂-cube--vector-流水" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. 逐拍读懂 Cube / Vector 流水</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#四种容易混淆的等待" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>四种容易混淆的等待</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-mte2-的六种读法" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. MTE2 的六种读法</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#51-取八个地址与一次搬八行的区别" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>5.1 取八个地址与一次搬八行的区别</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#52-用读写量解释量化加速不及预期" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>5.2 用读写量解释量化加速不及预期</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-bsagbsa-与-nsa-的不同稀疏语义" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. BSA、GBSA 与 NSA 的不同稀疏语义</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#block_sparse_attention按块掩码跳过计算" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>block_sparse_attention：按块掩码跳过计算</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#generic_block_sparse_attention显式保留块列表" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>generic_block_sparse_attention：显式保留块列表</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#native-sparse-attention-的四个入口" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Native Sparse Attention 的四个入口</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#7-训练反向gather-之后还要解决写冲突" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>7. 训练反向：Gather 之后还要解决写冲突</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#索引器训练的两套接口" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>索引器训练的两套接口</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#8-experimental-目录还提供了哪些实现" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>8. experimental 目录还提供了哪些实现？</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#9-怎样验证选型和优化" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>9. 怎样验证选型和优化</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#先做功能对照" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>先做功能对照</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#再做性能对照" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>再做性能对照</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">本页内容</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-kernel-全景表" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. Kernel 全景表</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#同一个整数-3可能代表四种地址" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>同一个整数 3，可能代表四种地址</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-从选位置到算注意力" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 从选位置到算注意力</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#21-lightning-indexer-的计算边界" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.1 Lightning Indexer 的计算边界</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#22-压缩与分核" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.2 压缩与分核</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-sfa-与-sparse-flash-mla-如何组织-kv" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. SFA 与 Sparse Flash MLA 如何组织 KV</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#sparse_flash_attention单路稀疏-kv" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>sparse_flash_attention：单路稀疏 KV</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#kv_quant_sparse_flash_attention按行取回打包-kv" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>kv_quant_sparse_flash_attention：按行取回打包 KV</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#kv_quant_sparse_flash_attention_v2先定位执行入口" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>kv_quant_sparse_flash_attention_v2：先定位执行入口</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#sparse_flash_mla原始窗口和压缩历史" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>sparse_flash_mla：原始窗口和压缩历史</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#quant_sparse_flash_mlaq-与-kv-都量化" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>quant_sparse_flash_mla：Q 与 KV 都量化</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#mixed_quant_sparse_flash_mlaq-保持高精度" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>mixed_quant_sparse_flash_mla：Q 保持高精度</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-逐拍读懂-cube--vector-流水" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. 逐拍读懂 Cube / Vector 流水</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#四种容易混淆的等待" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>四种容易混淆的等待</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-mte2-的六种读法" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. MTE2 的六种读法</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#51-取八个地址与一次搬八行的区别" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>5.1 取八个地址与一次搬八行的区别</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#52-用读写量解释量化加速不及预期" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>5.2 用读写量解释量化加速不及预期</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-bsagbsa-与-nsa-的不同稀疏语义" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. BSA、GBSA 与 NSA 的不同稀疏语义</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#block_sparse_attention按块掩码跳过计算" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>block_sparse_attention：按块掩码跳过计算</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#generic_block_sparse_attention显式保留块列表" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>generic_block_sparse_attention：显式保留块列表</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#native-sparse-attention-的四个入口" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Native Sparse Attention 的四个入口</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#7-训练反向gather-之后还要解决写冲突" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>7. 训练反向：Gather 之后还要解决写冲突</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#索引器训练的两套接口" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>索引器训练的两套接口</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#8-experimental-目录还提供了哪些实现" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>8. experimental 目录还提供了哪些实现？</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#9-怎样验证选型和优化" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>9. 怎样验证选型和优化</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#先做功能对照" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>先做功能对照</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#再做性能对照" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>再做性能对照</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="zh-CN" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Ascend C 稀疏注意力 · ops-transformer 算子选型、Cube / Vector 流水与 MTE2</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>2026-12-31 · <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention">CANN ops-transformer · 6c1b2622</a> · 本地源码静态分析</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="1-kernel-全景表">1. Kernel 全景表</h2><a class="sl-anchor-link" href="#1-kernel-全景表"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “1. Kernel 全景表”</span></a></div>
+<p>先看模型给出的<strong>选择粒度</strong>，再看 <strong>Q 是否量化、KV 是否分原始与压缩两路</strong>。表中每个名称都能跳到本文对应分析，具体模板以本次提交、设备和 tiling key 为准。</p>
+<table>
+<thead>
+<tr>
+<th>Kernel</th>
+<th>适用场景与输入</th>
+<th>与相邻实现的区别</th>
+<th>流水与 MTE2 关注点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#sfa">sparse_flash_attention</a></td>
+<td>已有 Top-K，读取单路 K/V</td>
+<td>普通精度，支持共享 latent；块长受芯片限制</td>
+<td>arch35 两行配对，AIV 整理，AIC 重读 GM</td>
+</tr>
+<tr>
+<td><a href="#qsfa">kv_quant_sparse_flash_attention</a></td>
+<td>缓存带内嵌 scale，Q 保持 16 位</td>
+<td>分组恢复 NoPE，A2/A3 另有 TQ4</td>
+<td>先读窄行；展开后是否中转取决于模板</td>
+</tr>
+<tr>
+<td><a href="#qsfa-v2">kv_quant_sparse_flash_attention_v2</a></td>
+<td>上层通过 V2 接口调用打包 KV</td>
+<td>Ascend C 复用原 QSFA；Torch 另有 DSL 分派</td>
+<td>追踪实际分派，区分地址预计算与数据 Gather</td>
+</tr>
+<tr>
+<td><a href="#smla">sparse_flash_mla</a></td>
+<td>原始窗口、稀疏窗口或压缩历史</td>
+<td>支持 SWA、CSA、HCA；配套任务表</td>
+<td>arch35 连续段可直读 L1，稀疏段先整理</td>
+</tr>
+<tr>
+<td><strong><a href="#quant-sparse-flash-mla">quant_sparse_flash_mla</a></strong></td>
+<td><strong>Q 和共享 KV 都为 HiFloat8</strong></td>
+<td><strong>每张量缩放，原始与压缩侧各有 descale</strong></td>
+<td><strong>V0 排布，V1 缩放分数，V2 缩放 PV 结果</strong></td>
+</tr>
+<tr>
+<td><a href="#mixed-smla">mixed_quant_sparse_flash_mla</a></td>
+<td>Q 保持 16 位，原始与压缩 KV 可用不同位宽</td>
+<td>每组或每行还原，格式由 quant_mode 决定</td>
+<td>按布局读取主体、RoPE、scale，关注展开成本</td>
+</tr>
+<tr>
+<td><a href="#bsa">block_sparse_attention</a></td>
+<td>有 Q 块 × KV 块可见性掩码</td>
+<td>整块决定是否参与</td>
+<td>跳过未选块，块内连续搬运</td>
+</tr>
+<tr>
+<td><a href="#gbsa">generic_block_sparse_attention</a></td>
+<td>已有不等长块列表</td>
+<td>显式块 ID、有效数和任务表</td>
+<td>将选中块与 tile 的交集拼入 L1</td>
+</tr>
+<tr>
+<td><a href="#nca">nsa_compress_attention</a></td>
+<td>NSA 训练，先在压缩历史上打分</td>
+<td>同时产出压缩分支结果与 Top-K 块</td>
+<td>除注意力外还有选择及索引写出</td>
+</tr>
+<tr>
+<td><a href="#ncai">nsa_compress_attention_infer</a></td>
+<td>NSA 推理，复用增量压缩缓存</td>
+<td>消费已维护的压缩序列</td>
+<td>分开测缓存更新、注意力和选块</td>
+</tr>
+<tr>
+<td><a href="#nsa">nsa_selected_attention</a></td>
+<td>NSA 训练，按选中块取原始 KV</td>
+<td>精细分支保留反向所需信息</td>
+<td>保持选中顺序与原始坐标的映射</td>
+</tr>
+<tr>
+<td><a href="#nsai">nsa_selected_attention_infer</a></td>
+<td>NSA 推理，按 Top-K 块访问分页缓存</td>
+<td>选择和注意力在同一算子内完成</td>
+<td>QK 读 K，PV 另读 V，还要看中间结果回读</td>
+</tr>
+</tbody>
+</table>
+<p><strong>配套算子怎么接？</strong></p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>入口</th>
+<th>与主核的关系</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#indexers">动态选位置</a></td>
+<td>LightningIndexer、QuantLightningIndexer、PoolKeyIndexer</td>
+<td>决定候选范围；两级方案再由 SparseLightningIndexer 或量化版本精筛</td>
+</tr>
+<tr>
+<td><a href="#bsa">构造块掩码</a></td>
+<td>BSASelectBlockMask</td>
+<td>内容打分后给 BSA 提供块级可见性</td>
+</tr>
+<tr>
+<td><a href="#planning">压缩与任务分配</a></td>
+<td>Compressor、QuantCompressor、各系列 Metadata</td>
+<td>前者改变 KV 序列，后者分配计算范围；二者并不互相替代</td>
+</tr>
+<tr>
+<td><a href="#backward">反向与训练统计</a></td>
+<td>SFA / MLA / BSA / GBSA / NSA Grad、Indexer KL Loss</td>
+<td>除读取选中位置，还要处理梯度写冲突与归一化统计</td>
+</tr>
+<tr>
+<td><a href="#experimental">实验实现</a></td>
+<td>SharedKV、MiniMax Split-KV、TurboQuant 等</td>
+<td>用作实现对照，核对接口与构建目录后再迁移</td>
+</tr>
+</tbody>
+</table>
+<p>同样写着“量化”，<strong>单路打包 KV</strong> 优先查 QSFA，<strong>共享 KV 且 Q 也量化</strong> 优先查 QuantSparseFlashMla，<strong>共享 KV 且 Q 保持高精度</strong> 优先查 MixedQuantSparseFlashMla。以上是选型入口，最终仍要核对行布局、索引单位与前置算子。</p>
+<p>下文主线为 <code dir="auto">attention/</code> 的 Ascend C 前向实现，另列训练与实验分支。数值和流量为源码推导，未做 NPU 实测。可配合<a href="/kernel-optimization/triton/sfa/#mte2">交互式 SFA 地址与 MTE2 算例</a>阅读。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="同一个整数-3可能代表四种地址">同一个整数 3，可能代表四种地址</h3><a class="sl-anchor-link" href="#同一个整数-3可能代表四种地址"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “同一个整数 3，可能代表四种地址”</span></a></div>
+<p>假设逻辑页长 128，页表为 [7, 13]，稀疏块长 16，下面位置均从 0 开始。</p>
+<table>
+<thead>
+<tr>
+<th>字段语义</th>
+<th>3 对应什么</th>
+<th style="text-align: right">首个物理行</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>逻辑 token</td>
+<td>第 3 个偏移，查页表第 0 项</td>
+<td style="text-align: right">7 × 128 + 3 = 899</td>
+</tr>
+<tr>
+<td>物理 slot</td>
+<td>已包含物理页和页内位置</td>
+<td style="text-align: right">3</td>
+</tr>
+<tr>
+<td>原始序列块号</td>
+<td>逻辑位置 48 至 63</td>
+<td style="text-align: right">7 × 128 + 48 = 944</td>
+</tr>
+<tr>
+<td>压缩序列逻辑索引</td>
+<td>压缩流里的第 3 个偏移</td>
+<td style="text-align: right">需查压缩流自己的页表，原始页表不足以确定</td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/README.md#L243">SparseFlashMla 的索引模式</a> 在 PA_BBND 下支持以物理 token offset 表达索引。它与字节地址仍差布局、头号、行跨度和元素宽度。跨算子接线时还要核对无效值、有效长度和因果边界。把候选块编号直接当成最终 token 编号会静默地读错数据。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="2-从选位置到算注意力">2. 从选位置到算注意力</h2><a class="sl-anchor-link" href="#2-从选位置到算注意力"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2. 从选位置到算注意力”</span></a></div>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.w36nc.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">输入 Q/K 的索引特征 → LightningIndexer → token 索引 → SFA → 输出</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                     </span></span><span style="--0:#d6deeb;--1:#403f53">↳ 候选块 → SparseLightningIndexer ↗</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">原始 KV ────────────────────────────────┐</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">   </span></span><span style="--0:#d6deeb;--1:#403f53">└→ Compressor → 压缩 KV → 可选的压缩侧索引 ├→ SparseFlashMla</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                 </span></span><span style="--0:#d6deeb;--1:#403f53">序列长度与分核参数 → Metadata ┘</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">Q/K → BSASelectBlockMask → 块掩码 → BlockSparseAttention</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">已有块列表 + 个数 → GenericBlockSparseAttentionMetadata → GBSA</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">NSA 压缩 KV → CompressAttention → 压缩分支输出 + Top-K 块</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">原始 KV ────────────────────────→ SelectedAttention → 选择分支输出</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="输入 Q/K 的索引特征 → LightningIndexer → token 索引 → SFA → 输出                     ↳ 候选块 → SparseLightningIndexer ↗原始 KV ────────────────────────────────┐   └→ Compressor → 压缩 KV → 可选的压缩侧索引 ├→ SparseFlashMla                 序列长度与分核参数 → Metadata ┘Q/K → BSASelectBlockMask → 块掩码 → BlockSparseAttention已有块列表 + 个数 → GenericBlockSparseAttentionMetadata → GBSANSA 压缩 KV → CompressAttention → 压缩分支输出 + Top-K 块原始 KV ────────────────────────→ SelectedAttention → 选择分支输出"><div></div></button></div></figure></div>
+<p>以上为依赖关系。模型可以提供外部索引。Metadata 与索引是两个输入，GBSA 主算子也要接收原始块列表。NSA 两个输出如何融合取决于上层网络。</p>
+<p><a id="indexers"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="21-lightning-indexer-的计算边界">2.1 Lightning Indexer 的计算边界</h3><a class="sl-anchor-link" href="#21-lightning-indexer-的计算边界"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.1 Lightning Indexer 的计算边界”</span></a></div>
+<p>普通索引器先做索引头的点积，对分数做 ReLU，再按权重跨头归约，最后对可见位置取 Top-K。主注意力随后使用自己的 Q、K、V 计算 Softmax 与 PV。索引分数不能拿来代替注意力权重。</p>
+<table>
+<thead>
+<tr>
+<th>算子</th>
+<th>新增职责</th>
+<th>读源码时重点看</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/lightning_indexer">lightning_indexer</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/lightning_indexer_v2">lightning_indexer_v2</a></td>
+<td>单级选位置，支持相应接口时还可生产候选块</td>
+<td>该版本 lightning_indexer_v2 目录中 aclnn V2 与 V3 并存，候选输出走 V3；<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/lightning_indexer_v2/README.md#L31">接口说明</a></td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_lightning_indexer">quant_lightning_indexer</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_lightning_indexer_v2">quant_lightning_indexer_v2</a></td>
+<td>量化索引特征并在打分中使用 scale</td>
+<td>索引器精度与主注意力 KV 精度分别配置。量化 Q/K 的收益要扣除 scale 搬运和归约</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer">sparse_lightning_indexer</a></td>
+<td>消费候选块，在可达且属于候选的位置内选 token</td>
+<td>不足 K 个时补 −1，不能拿候选外的高分补齐</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_lightning_indexer">quant_sparse_lightning_indexer</a></td>
+<td>量化两级选择的第二级</td>
+<td>此快照文档指定 QuantLightningIndexerV2 的候选源配置；校验候选块宽度、量化模式和索引单位</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/pool_key_indexer">pool_key_indexer</a></td>
+<td>在 Key 侧加入池化</td>
+<td>检查池化粒度与原始位置的映射，区分粗筛召回率与最终注意力精度</td>
+</tr>
+</tbody>
+</table>
+<p><strong>案例：为什么候选数减半，索引器耗时没减半？</strong> arch22 的 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer/op_kernel/arch22/sparse_lightning_indexer_service_cube_arch22.h#L214">SparseLightningIndexer Cube</a> 将 K 按 L0 分段需要转 NZ 写入 L1。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer/op_kernel/arch22/sparse_lightning_indexer_service_vector_arch22.h#L792">Vector 侧</a> 在扫描过程中构造候选 mask，再限制排序结果。因此从输出只能证明候选外不会入选。要证明少读了 K，必须再看本次 tiling 下 Cube 扫描范围、各 tile 的有效长度及 GM→L1 读量。该目录 README 还明确限制了支持产品，不能把 arch22 的 consumer 直接套到 950。</p>
+<p><a id="planning"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="22-压缩与分核">2.2 压缩与分核</h3><a class="sl-anchor-link" href="#22-压缩与分核"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.2 压缩与分核”</span></a></div>
+<ul>
+<li><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/compressor">compressor</a> 和 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_compressor">quant_compressor</a> 面向 SMLA、QLI 的压缩前处理。源码说明中的 4 或 128 个 token 合成一个历史位置，改变了序列长度。每个位置的数据位宽由量化格式另行决定。</li>
+<li><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_metadata">sparse_flash_mla_metadata</a> 根据实际长度和参数在 AI CPU 生成核间任务范围。短请求和长请求即使 Q 行数相同，参与的 KV 行数也可不同。只按 Q 行数平分可能让一个核拖慢整批。</li>
+<li>匹配的 Metadata 入口还包括 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla_metadata">mixed_quant_sparse_flash_mla_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla_metadata">quant_sparse_flash_mla_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/generic_block_sparse_attention_metadata">generic_block_sparse_attention_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/lightning_indexer_v2_metadata">lightning_indexer_v2_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_lightning_indexer_v2_metadata">quant_lightning_indexer_v2_metadata</a> 和 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_lightning_indexer_metadata">quant_sparse_lightning_indexer_metadata</a>。任务表应由对应接口产生。可复用性需逐项核对批次长度、布局、分片和接口要求，不能只按张量形状缓存。</li>
+</ul>
+<p><strong>从压缩算子看常驻与分片。</strong> arch35 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/compressor/op_kernel/arch35/compressor_block_vec_full_load.h#L378">FullLoad</a> 判断 coff × 压缩比 × dBaseSize × 元素字节数是否不超过 16 KiB。满足条件且有 APE 时，在 batch 循环前预载该片位置编码。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/compressor/op_kernel/arch35/compressor_block_vec_normal.h#L397">Normal</a> 则在 D 分片循环内加载当前片，随后复用于内部的压缩位置循环。两者优化的是同一份参数的读取次数。16 KiB 是此处代码的局部预算，不能拿来代表芯片 UB 容量。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="3-sfa-与-sparse-flash-mla-如何组织-kv">3. SFA 与 Sparse Flash MLA 如何组织 KV</h2><a class="sl-anchor-link" href="#3-sfa-与-sparse-flash-mla-如何组织-kv"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3. SFA 与 Sparse Flash MLA 如何组织 KV”</span></a></div>
+<p><a id="sfa"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="sparse_flash_attention单路稀疏-kv">sparse_flash_attention：单路稀疏 KV</h3><a class="sl-anchor-link" href="#sparse_flash_attention单路稀疏-kv"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “sparse_flash_attention：单路稀疏 KV”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention">源码目录</a></p>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/README.md#L215">SFA 约束表</a> 比模板中出现的通用分支更能说明可调用范围。该快照 950PR/950DT 和 960DT 的 sparse_block_size 只支持 1；A2/A3 支持 1 至 128 的 2 次幂，分页场景还要求它整除页长。不要因为 arch35 代码里能看到块长大于 1 的回退条件就推断该入口开放块稀疏。</p>
+<table>
+<thead>
+<tr>
+<th>代表分支</th>
+<th>索引到数据</th>
+<th>Vector 与 Cube 如何交接</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch22/sparse_flash_attention_service_vector_mla.h#L973">arch22 MergeKv</a></td>
+<td>两个索引一组，为 NoPE 和 RoPE 分别算间隙，遇因果尾部或非法跨度拆开</td>
+<td>两块 UB 分开积累；写出前检查剩余容量，工作区按字段分区</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch35/sparse_flash_attention_service_vector_mla_arch35.h#L296">arch35 CopyInKvSparse</a></td>
+<td>512 主体与可选 64 RoPE 分路读入，利用目的 stride 在 UB 拼成行</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch35/sparse_flash_attention_service_vector_mla_arch35.h#L480">V0</a> 写 GM，随后 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch35/sparse_flash_attention_service_cube_mla_arch35.h#L246">Cube</a> 转 NZ 读入 L1。无 RoPE 时走 512 路径</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch92/sparse_flash_attention_service_vector_mla_arch92.h#L298">arch92 普通 SFA</a></td>
+<td>仍可见两行配对和独立 RoPE stride 检查</td>
+<td>它与后文 arch92 的 SparseFlashMla 偏移列表 Gather 是不同实现</td>
+</tr>
+<tr>
+<td><a id="qsfa"></a></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="kv_quant_sparse_flash_attention按行取回打包-kv">kv_quant_sparse_flash_attention：按行取回打包 KV</h3><a class="sl-anchor-link" href="#kv_quant_sparse_flash_attention按行取回打包-kv"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “kv_quant_sparse_flash_attention：按行取回打包 KV”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention">源码目录</a></p>
+<p>在带 RoPE 的 per-tile 路径中，一行包括 512 B NoPE、128 B RoPE 和 16 B FP32 scale。每 128 个通道共享一个 scale。AIV 先收集目标行，再恢复 NoPE；QK 使用拼好的 576 维，PV 只用前 512 维。比较这条路径和普通 SFA 时，除了缓存读量，还要看展开结果是否跨 GM。</p>
+<table>
+<thead>
+<tr>
+<th>代表分支</th>
+<th>数据准备</th>
+<th>交接与代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention/op_kernel/arch22/kv_quant_sparse_flash_attention_service_vector_mla.h#L1002">KVQuant SFA arch22</a></td>
+<td>用打包字节数计算偏移；TQ4 主体按半字节计，再加 RoPE 与 half 参数</td>
+<td>读入窄行后展开，量化输入宽度不能用于计算展开后的工作区</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention/op_kernel/arch35/kv_quant_sparse_flash_attention_service_vector_mla_arch35.h#L294">KVQuant SFA arch35</a></td>
+<td>预计算物理地址分支逐项 CopyInSingleKv，普通分支尝试合并两行</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention/op_kernel/arch35/kv_quant_sparse_flash_attention_service_vector_mla_arch35.h#L616">反量化后</a> 非 Split-G 直送 L1，Split-G 写 GM；<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention/op_kernel/arch35/kv_quant_sparse_flash_attention_service_cube_mla_arch35.h#L238">Cube 侧</a> 分别等待交接或重新读入</td>
+</tr>
+</tbody>
+</table>
+<p><a id="qsfa-v2"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="kv_quant_sparse_flash_attention_v2先定位执行入口">kv_quant_sparse_flash_attention_v2：先定位执行入口</h3><a class="sl-anchor-link" href="#kv_quant_sparse_flash_attention_v2先定位执行入口"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “kv_quant_sparse_flash_attention_v2：先定位执行入口”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention_v2">源码目录</a></p>
+<p>V2 无需调用方传独立 Metadata 任务表。Torch 在部分 950 配置上可选 DSL，直接使用 aclnn 则走 Ascend C 注册和 tiling。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention_v2/op_kernel/kv_quant_sparse_flash_attention_v2.cpp#L25">V2 的入口</a> 引用同族 arch22、35、92 内核头。比较 V1/V2 要继续核对 host 入参、选中的模板和缓存格式。仅凭 V2 后缀无法判断 MTE2 路径。</p>
+<p><a id="smla"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="sparse_flash_mla原始窗口和压缩历史">sparse_flash_mla：原始窗口和压缩历史</h3><a class="sl-anchor-link" href="#sparse_flash_mla原始窗口和压缩历史"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “sparse_flash_mla：原始窗口和压缩历史”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla">源码目录</a></p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>输入组合</th>
+<th>哪一段会产生离散访问</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SWA</td>
+<td>ori_kv + 窗口范围</td>
+<td>窗口逻辑连续，PA 物理页可能不连续</td>
+</tr>
+<tr>
+<td>稀疏 SWA</td>
+<td>ori_kv + ori_sparse_indices + ori_topk_length</td>
+<td>原始侧也离散，按每条 Q 的有效长度处理</td>
+</tr>
+<tr>
+<td>CSA</td>
+<td>ori_kv + cmp_kv + cmp_sparse_indices</td>
+<td>原始窗口叠加被选中的压缩行，两套地址空间</td>
+</tr>
+<tr>
+<td>HCA</td>
+<td>ori_kv + cmp_kv</td>
+<td>压缩历史按连续可见段读取，无压缩侧 Top-K 列表</td>
+</tr>
+</tbody>
+</table>
+<p>两路共同参与归一化。假设窗口与历史各只有一个有效位置，分数分别为 0 和 ln(3)，对应 V 为 2 和 10。正确输出是 (2 + 3×10)/4 = 8。分别归一化再等权平均会得到 6。流水分段时必须保留局部最大值、指数和以及分子，合并前对齐指数基准。</p>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch35/sparse_flash_mla_csa_block_cube_arch35.h#L345">arch35 CSA 的 IterateLoadQK</a> 同时覆盖两种输入。连续段直接调用 LoadKGmToL1，稀疏段等待 v0ResGm 后再搬运。一个请求就可能同时走两条路径。对压缩侧的优化收益必须按两路各自耗时评估。</p>
+<p><a id="quant-sparse-flash-mla"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="quant_sparse_flash_mlaq-与-kv-都量化">quant_sparse_flash_mla：Q 与 KV 都量化</h3><a class="sl-anchor-link" href="#quant_sparse_flash_mlaq-与-kv-都量化"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “quant_sparse_flash_mla：Q 与 KV 都量化”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla">源码目录</a></p>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/README.md#L207">主核接口</a> 的 quant_mode=1 使用 <strong>HiFloat8 的 Q、ori_kv 和可选 cmp_kv</strong>，每张量单独提供 FP32 descale，输出为 BF16。当前约束为 D=512、KV 头数为 1。SWA 传原始 KV，CSA 增加压缩 KV 和压缩侧 Top-K，HCA 连续读取压缩历史。想用 BF16 Q 加低位宽 KV 时，应转到<a href="#mixed-smla">混合量化</a>。</p>
+<div class="sl-heading-wrapper level-h4"><h4 id="谁决定每个核读哪几行">谁决定每个核读哪几行？</h4><a class="sl-anchor-link" href="#谁决定每个核读哪几行"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “谁决定每个核读哪几行？”</span></a></div>
+<p>调用顺序是 <strong>QuantSparseFlashMlaMetadata → QuantSparseFlashMla</strong>。前者在 AI CPU 生成任务表，后者还要另收真实 KV、索引、页表和 descale。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/README.md#L305">接口约束</a> 给出的 metadata 长度为将 9 × AIC 数 + 8 × AIV 数向上对齐到 1024 的整数倍，按元素计。</p>
+<ol>
+<li><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla_metadata/op_kernel_aicpu/quant_sparse_flash_mla_metadata_aicpu.cpp#L1536">分核决策</a> 先估计负载。非 batch consistency 分支中，960、AIC 数不超过 4 或 batch 大于 AIC 数减 4 时关闭 Flash Decode。其余情况下分别生成切与不切的方案，调用 ShouldUseFd 选择。不能从序列很长直接推出必然切分。</li>
+<li><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla_metadata/op_kernel_aicpu/quant_sparse_flash_mla_metadata_aicpu.cpp#L1582">GenMetadata</a> 在同一缓冲内顺序存放 FA 主任务和 FD 归约记录。Split-G 时成对的 AIC 取得相同的任务区间，再按头分工。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_kernel.h#L184">主核初始化</a> 读取起止 BN2、M、S2 及使能位。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_kernel.h#L808">归约阶段</a> 取回所属行和工作区编号、分片数。</li>
+<li><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_kernel.h#L731">S2 区间换算</a> 分别处理原始与压缩两段的尾块。假设归约块宽 128，原始段 150 行、压缩段 180 行，块边界为 0、128、150、278、330。下标 2 的边界在 150（从 0 计数），直接用 2×128 会漏掉压缩段开头 106 行。</li>
+</ol>
+<div class="sl-heading-wrapper level-h4"><h4 id="v0cubev1-和-v2-各做什么">V0、Cube、V1 和 V2 各做什么？</h4><a class="sl-anchor-link" href="#v0cubev1-和-v2-各做什么"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “V0、Cube、V1 和 V2 各做什么？”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>arch35 实现</th>
+<th>检查点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V0</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_block_vector.h#L650">连续读</a> 或<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_block_vector.h#L831">按索引收集</a>，经过 CastNd2Nz 整理后写 v0ResGm</td>
+<td>此处主要改变排布，数据仍为 8 位。不能按照 QSFA 的 656 B 行尾去找 4 个 scale</td>
+</tr>
+<tr>
+<td>LoadQK / C1</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_block_cube.h#L249">Cube 等待 V0 并重读</a>，按 Align32(s2RealSize) × D 装入 L1，然后做 QK</td>
+<td>AIV 读缓存和 AIC 读工作区是两笔 MTE2 读入；尾块对齐也会增加流量</td>
+</tr>
+<tr>
+<td>V1</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_block_vector.h#L907">Softmax 前的分数缩放</a> 按 isCmp 选取该路 KV 的 descale</td>
+<td>同一个 Q 处理两路 KV，分数缩放系数可能不同</td>
+</tr>
+<tr>
+<td>C2 / V2</td>
+<td>PV 后，<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_block_vector.h#L1192">输出更新</a> 区分当前和上一路的 V 缩放，在线合并</td>
+<td>原始段与压缩段交界处最容易暴露错误</td>
+</tr>
+<tr>
+<td>arch92 对照</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch92/quant_sparse_flash_mla_csa_block_vector_arch92.h#L775">稀疏分支</a> 用 gather_gm_to_ubuf 收集，转换后直送 L1</td>
+<td>不能把 arch35 中转流量套到这条路径</td>
+</tr>
+</tbody>
+</table>
+<p>举例，129 个有效位置按 128+1 处理，若两个 tile 各自走上述 arch35 重读路径，后一次 AIC 读入按 32 行计。右矩阵读量为 (128+32)×512 = 80 KiB，有效数据是 64.5 KiB。差额 15.5 KiB 只反映本次 L1 装载的对齐量，不是 HBM 实测。</p>
+<div class="sl-heading-wrapper level-h4"><h4 id="为什么缩放分两次">为什么缩放分两次？</h4><a class="sl-anchor-link" href="#为什么缩放分两次"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “为什么缩放分两次？”</span></a></div>
+<p>记 Q 的反量化系数为 a，原始与压缩 KV 的系数分别为 b₀、b₁，α 为 softmax_scale。对分支 r，忽略舍入和 mask，数学上有：</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">分数 Zᵣ = (Q₈ @ K₈ᵣᵀ) × (α × a × bᵣ)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">概率 P  = softmax(concat(Z₀, Z₁))</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">输出 O  = (P₀ @ V₈₀) × b₀ + (P₁ @ V₈₁) × b₁</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="分数 Zᵣ = (Q₈ @ K₈ᵣᵀ) × (α × a × bᵣ)概率 P  = softmax(concat(Z₀, Z₁))输出 O  = (P₀ @ V₈₀) × b₀ + (P₁ @ V₈₁) × b₁"><div></div></button></div></figure></div>
+<p>因为每路的系数在整个点积内相同，Q/K 的缩放可以合到 Softmax 之前，V 的缩放可以推迟到输出更新。两路用同一组归一化统计。假设两路分数相同、各有一个位置，量化 V 都是 4，b₀=0.5、b₁=2，正确结果为 0.5×2 + 0.5×8 = 5。若最终只乘压缩侧的系数，结果会变成 8。测试时要让两路 scale 不同，否则很难发现这类错误。</p>
+<p><a id="mixed-smla"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="mixed_quant_sparse_flash_mlaq-保持高精度">mixed_quant_sparse_flash_mla：Q 保持高精度</h3><a class="sl-anchor-link" href="#mixed_quant_sparse_flash_mlaq-保持高精度"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “mixed_quant_sparse_flash_mla：Q 保持高精度”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla">源码目录</a></p>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla/README.md#L192">格式定义</a> 中的 quant_mode 只在本算子内解释。以 950/960 的模式 1 为例，Q 是 BF16，每 64 个 NoPE 通道共享一个 scale。不同组的系数不能统一提出 QK 点积，V0 需要按组还原。</p>
+<table>
+<thead>
+<tr>
+<th>模式与代表设备</th>
+<th>原始侧 / 压缩侧</th>
+<th>如何影响搬运</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1，950/960</td>
+<td>每行均为 608 B</td>
+<td>128 B RoPE、448 B FP8 主体、14 B BF16 scale 和 18 B 填充依次存放</td>
+</tr>
+<tr>
+<td>2，950/960</td>
+<td>每行折算 584 B，仅 PA_BBND</td>
+<td>页内主体与 scale 分区；按页计算两套地址，不能按每行尾部找 scale</td>
+</tr>
+<tr>
+<td>3，A2/A3 的 TurboQuant CSA</td>
+<td>原始 512 个 16 位值，压缩侧 258 B</td>
+<td>仅压缩侧读 256 B 四位码和 2 B FP16 scale。与 QSFA 的 386 B 格式不同</td>
+</tr>
+<tr>
+<td>4，950/960</td>
+<td>原始 544 B，压缩 320 B</td>
+<td>原始侧 32 个 FP8 一组，压缩侧 16 个 FP4 一组，RoPE 也参与量化</td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla/op_kernel/arch35/mixed_quant_sparse_flash_mla_csa_block_vector.h#L1062">arch35 分页读取</a> 按 scale 布局决定整段读或分区读。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla/op_kernel/arch92/mixed_quant_sparse_flash_mla_csa_block_vector_arch92.h#L1102">arch92 反量化出口</a> 先调用 DequantKv，再根据 IS_SPLIT_G 选择工作区或 L1。这里的 DequantKv 与全量化分支的 CastNd2Nz 作用不同。评测时同时记录两路有效行、scale 读量、向量解包时间和展开后的工作区流量。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="4-逐拍读懂-cube--vector-流水">4. 逐拍读懂 Cube / Vector 流水</h2><a class="sl-anchor-link" href="#4-逐拍读懂-cube--vector-流水"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4. 逐拍读懂 Cube / Vector 流水”</span></a></div>
+<p>先固定一个任务 t。V0 准备 KV，C1 执行 QK，V1 做掩码、在线 Softmax 和概率准备，C2 执行 PV，V2 更新输出。某些模板把加载独立提到前一拍。表中各列表示<strong>同一次外层迭代</strong>处理的任务编号，同格中的操作存在数据依赖。它们不是硬件周期，也不保证同时完成。</p>
+<table>
+<thead>
+<tr>
+<th>arch35 外层循环</th>
+<th>当前 t</th>
+<th>t−1</th>
+<th>t−2</th>
+<th>t−3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch35/sparse_flash_attention_kernel_mla_arch35.h#L592">普通 SFA</a></td>
+<td>AIV V0 → AIC C1</td>
+<td>AIV V1 → AIC C2</td>
+<td>AIV V2</td>
+<td>—</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch35/sparse_flash_mla_swa_kernel_arch35.h#L479">MLA SWA</a></td>
+<td>AIC LoadQK</td>
+<td>AIC C1 → AIV V1</td>
+<td>AIC C2 → AIV V2</td>
+<td>—</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch35/sparse_flash_mla_csa_kernel_arch35.h#L611">MLA CSA</a></td>
+<td>AIV V0（按需）</td>
+<td>AIC LoadQK</td>
+<td>AIC C1 → AIV V1</td>
+<td>AIC C2 → AIV V2</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/quant_sparse_flash_mla/op_kernel/arch35/quant_sparse_flash_mla_csa_kernel.h#L665">全量化 MLA</a> / <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla/op_kernel/arch35/mixed_quant_sparse_flash_mla_csa_kernel.h#L666">混合量化 MLA</a> 所列 CSA 模板</td>
+<td>AIV V0 转换或反量化</td>
+<td>AIC LoadQK</td>
+<td>AIC C1 → AIV V1</td>
+<td>AIC C2 → AIV V2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>如何从源码恢复这张表？</strong> 以 CSA 的第 7 次逻辑迭代为例，令 taskId=6。四槽 RunInfo 的索引依次为 2、1、0、3，分别保存任务 6、5、4、3。源码写成 (t+3)%4 是为了引用上一任务。V0 工作区另用 taskIdMod3，不能据此认为有四份 KV 缓冲。</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">单个 CSA 任务沿对角线推进，忽略空任务和特殊尾块</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">外层迭代       0        1        2        3        4</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">V0 整理       A        B        C        D        ·</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">LoadQK        ·        A        B        C        D</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">QK / V1       ·        ·        A        B        C</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">PV / V2       ·        ·        ·        A        B</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="单个 CSA 任务沿对角线推进，忽略空任务和特殊尾块外层迭代       0        1        2        3        4V0 整理       A        B        C        D        ·LoadQK        ·        A        B        C        DQK / V1       ·        ·        A        B        CPV / V2       ·        ·        ·        A        B"><div></div></button></div></figure></div>
+<ul>
+<li><strong>短 Decode</strong> 可能还没形成稳态就进入排空。把 V0 和 LoadQK 拆开增加了可重叠范围，也增加了跨拍存活的数据。比较小 K 时先看首尾等待。</li>
+<li><strong>长 Prefill</strong> 要看多个 Q 能否复用同一 KV 段。若每行 Top-K 差异很大，扩大 Q tile 不会自动带来复用。</li>
+<li><strong>arch22</strong> 可以在 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch22/sparse_flash_attention_kernel_mla.h#L1176">ProcessBalance</a> 看到 ComputeMm1 / MergeKv、ProcessVec1L / ComputeMm2、ProcessVec2L 的交错，另有 MergeSplitKV。应使用该模板自己的缓冲索引跟踪，不能照搬 arch35 的拍号。</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="四种容易混淆的等待">四种容易混淆的等待</h3><a class="sl-anchor-link" href="#四种容易混淆的等待"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “四种容易混淆的等待”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>依赖</th>
+<th>生产者完成了什么</th>
+<th>什么时候允许覆盖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MTE2_V / V_MTE2</td>
+<td>GM 数据已进 UB，可供 Vector 计算</td>
+<td>Vector 不再读这一输入槽</td>
+</tr>
+<tr>
+<td>MTE2_MTE3 / MTE3_MTE2</td>
+<td>无需向量计算的收集结果已可写出</td>
+<td>写出端不再读 UB</td>
+</tr>
+<tr>
+<td>MTE2_MTE1 / MTE1_MTE2</td>
+<td>L1 布局已准备完，可向 L0 供数</td>
+<td>该槽最后一次依赖读取已完成</td>
+</tr>
+<tr>
+<td>SetCrossCore / WaitCrossCore</td>
+<td>AIV 和 AIC 之间发布、消费缓冲</td>
+<td>还需按协议等待消费者释放，核内 SetFlag 不能代替</td>
+</tr>
+</tbody>
+</table>
+<p>Split-G 影响 G 维分工与数据交接。Split-KV 切分的是历史序列，通常要另做<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch22/sfa_split_kv_merge.h#L50">局部统计量与输出合并</a>。增加分片能填满更多核，也增加 partialMax、partialSum、partialOut 的读写。测量范围要包括合并核。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="5-mte2-的六种读法">5. MTE2 的六种读法</h2><a class="sl-anchor-link" href="#5-mte2-的六种读法"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “5. MTE2 的六种读法”</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">规则读       GM ── AIC MTE2 ──► L1 ── MTE1 ──► L0 ──► Cube</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">片上交接     GM ── AIV MTE2 ──► UB ── V ──► UB ── MTE3 ──► L1</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">工作区中转   GM ── AIV MTE2 ──► UB ── 可选 V ── MTE3 ──► GM</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">             </span></span><span style="--0:#d6deeb;--1:#403f53">GM ── AIC MTE2 ──► L1</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="规则读       GM ── AIC MTE2 ──► L1 ── MTE1 ──► L0 ──► Cube片上交接     GM ── AIV MTE2 ──► UB ── V ──► UB ── MTE3 ──► L1工作区中转   GM ── AIV MTE2 ──► UB ── 可选 V ── MTE3 ──► GM             GM ── AIC MTE2 ──► L1"><div></div></button></div></figure></div>
+<table>
+<thead>
+<tr>
+<th>输入形态</th>
+<th>代码做法</th>
+<th>优点</th>
+<th>约束与常见误判</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>连续矩阵</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch35/sparse_flash_mla_csa_block_cube_arch35.h#L345">AIC 装 L1</a>，按需要 ND→NZ</td>
+<td>可绕过 Vector 拼接</td>
+<td>需要地址规则且格式适合计算</td>
+</tr>
+<tr>
+<td>连续逻辑窗口跨页</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/mixed_quant_sparse_flash_mla/op_kernel/arch35/mixed_quant_sparse_flash_mla_csa_block_vector.h#L1062">按 PA 页切段</a></td>
+<td>页内多行一次描述</td>
+<td>页表只保证逻辑顺序。页长 128，从 120 读 20 行须拆成 8+12</td>
+</tr>
+<tr>
+<td>等宽、分散两行</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention/op_kernel/arch35/sparse_flash_attention_service_vector_mla_arch35.h#L296">DataCopyPad 双行</a></td>
+<td>两个地址就能定义一个固定步长</td>
+<td>距离必须可表示；调用数减少不等于读字节减少</td>
+</tr>
+<tr>
+<td>预先算好的物理地址</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch22/sparse_flash_mla_csa_block_vector.h#L731">arch22 物理缓存</a> 或 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/kv_quant_sparse_flash_attention/op_kernel/arch35/kv_quant_sparse_flash_attention_service_vector_mla_arch35.h#L294">arch35 QSFA</a></td>
+<td>把地址转换与搬运分离</td>
+<td>前者能配对，后者所列分支逐项读，预计算并不保证批量加载</td>
+</tr>
+<tr>
+<td>不等距多行</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch92/sparse_flash_mla_csa_block_vector_arch92.h#L799">arch92 MLA GatherDataCopy</a></td>
+<td>通过偏移列表表达多段请求</td>
+<td>需先生成偏移，可能先 Gather 页表；64 位偏移表也占 UB</td>
+</tr>
+<tr>
+<td>块列表</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/block_sparse_attention/op_kernel/attn_infra/gemm/block/block_mmad_k_qt_st_arch35.hpp#L132">BSA 按块切片</a>，在 L1 依次拼接</td>
+<td>连续块内摊薄地址计算</td>
+<td>尾块、块内低利用率和不均匀块数可能抵消收益</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="51-取八个地址与一次搬八行的区别">5.1 取八个地址与一次搬八行的区别</h3><a class="sl-anchor-link" href="#51-取八个地址与一次搬八行的区别"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “5.1 取八个地址与一次搬八行的区别”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch35/sparse_flash_mla_csa_block_vector_arch35.h#L668">arch35 CopyIn8Block</a> 一次组织 8 个位置，尾部保留 −1。下游 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla/op_kernel/arch35/sparse_flash_mla_csa_block_vector_arch35.h#L495">CopyInKvSparse</a> 每次看两个地址。理想情况下单流八行可由四个双行描述完成。启用 IS_BATCH_CONSISTENCY 时使用有符号间隙，物理地址逆序可能退回单行。arch92 的 GatherDataCopy 则接受多个独立偏移。检查性能时应分别数索引批次、源码调用、编译后指令和真实事务。</p>
+<p>例如 BF16 的 NoPE 行宽 512，两行物理位置为 5 和 9，源间隙为 (9−5−1)×512×2 = 3072 B。64 维 RoPE 的对应间隙是 384 B。若两路在 UB 合成 576 维，NoPE 与 RoPE 的目标间隙分别为 4 和 32 个 32 B 单元。保持两路关联比单独最小化每一路的地址跨度更重要。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="52-用读写量解释量化加速不及预期">5.2 用读写量解释量化加速不及预期</h3><a class="sl-anchor-link" href="#52-用读写量解释量化加速不及预期"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “5.2 用读写量解释量化加速不及预期”</span></a></div>
+<p>假设同一个 KV tile 有 R 字节输入，展开后 W 字节，C 个消费者各完整读一次同一份 GM 工作区。忽略对齐、索引、Q、输出、缓存命中。</p>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th style="text-align: right">GM 读</th>
+<th style="text-align: right">GM 写</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单消费者片上直送</td>
+<td style="text-align: right">R</td>
+<td style="text-align: right">0</td>
+</tr>
+<tr>
+<td>整理一次后经 GM 共享</td>
+<td style="text-align: right">R + C × W</td>
+<td style="text-align: right">W</td>
+</tr>
+<tr>
+<td>C 个消费者各自读入并转换</td>
+<td style="text-align: right">C × R</td>
+<td style="text-align: right">0</td>
+</tr>
+</tbody>
+</table>
+<p>C=1、2048 行、576 通道、展开为 BF16 时，W=2.25 MiB。若 R=W，工作区路径总请求量 6.75 MiB。若把 R 减半而保留工作区，变成 5.625 MiB，仅降 16.7%。实际还要比较重复反量化成本、可用 L1 和跨核共享可行性。GM 请求量不能直接当成 HBM 带宽实测。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="6-bsagbsa-与-nsa-的不同稀疏语义">6. BSA、GBSA 与 NSA 的不同稀疏语义</h2><a class="sl-anchor-link" href="#6-bsagbsa-与-nsa-的不同稀疏语义"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6. BSA、GBSA 与 NSA 的不同稀疏语义”</span></a></div>
+<p><a id="bsa"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="block_sparse_attention按块掩码跳过计算">block_sparse_attention：按块掩码跳过计算</h3><a class="sl-anchor-link" href="#block_sparse_attention按块掩码跳过计算"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “block_sparse_attention：按块掩码跳过计算”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/block_sparse_attention">源码目录</a></p>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/bsa_select_block_mask">bsa_select_block_mask</a> 从 Q/K 内容构造块掩码，可选二次池化。BSA 的 blockSparseMask 描述每个 Q 块可见的 KV 块。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/block_sparse_attention/op_kernel/attn_infra/gemm/block/block_mmad_k_qt_st_arch35.hpp#L132">BSA arch35 的 K 装载</a> 将压紧后的 tile 起点转换成选中块序号和块内偏移，再获取原始块号。</p>
+<p><a id="gbsa"></a></p>
+<div class="sl-heading-wrapper level-h3"><h3 id="generic_block_sparse_attention显式保留块列表">generic_block_sparse_attention：显式保留块列表</h3><a class="sl-anchor-link" href="#generic_block_sparse_attention显式保留块列表"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “generic_block_sparse_attention：显式保留块列表”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/generic_block_sparse_attention">源码目录</a></p>
+<p>GBSA 接收 sparseBlockIdx 和 sparseBlockCount，再配合 Metadata。若一行有 1024 个候选块却只保留 8 个，紧凑表只要遍历 8 个有效 ID；实际存储还要看分配宽度、索引类型和 padding。</p>
+<p><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/generic_block_sparse_attention/op_kernel/attn_infra/gemm/block/gbsa_block_mmad_qk_trans_arch35_ABf16_C_to_UB.hpp#L233">GBSA 转置模板</a> 可从描述信息解出当前连续长度，沿目标 tile 累加。共同点是把不连续问题放到块边界解决。假设选中块 2、7，块长 64，紧凑坐标从 48 开始读 32 行，就分别取原始 [176,192) 和 [448,464)。不能从 176 开始物理连续读满 32 行。</p>
+<p>这类实现适合块内相关性强的场景。若只需每块的 8 行却搬入 64 行，按有效行计有 8 倍读放大。与 token 路径对照时必须保持相同可见集合，或者单独报告精度差异。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="native-sparse-attention-的四个入口">Native Sparse Attention 的四个入口</h3><a class="sl-anchor-link" href="#native-sparse-attention-的四个入口"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Native Sparse Attention 的四个入口”</span></a></div>
+<p>训练用 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress">nsa_compress</a> 沿序列压缩，反向由 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress_grad">nsa_compress_grad</a> 处理。推理用 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress_with_cache">nsa_compress_with_cache</a> 在满足压缩块条件时更新缓存。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress_with_cache/op_kernel/nsa_compress_with_cache.cpp#L82">缓存更新</a> 先读权重，再带步长读 KV，写回压缩结果。</p>
+<p><a id="nca"></a></p>
+<div class="sl-heading-wrapper level-h4"><h4 id="nsa_compress_attention">nsa_compress_attention</h4><a class="sl-anchor-link" href="#nsa_compress_attention"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “nsa_compress_attention”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress_attention">nsa_compress_attention</a> 在压缩 KV 上计算注意力，并根据分数选择原始序列上的块。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress_attention/op_kernel/nsa_compress_attention_s1s2_bn2gs1_sab.h#L923">训练端写出</a> 的 Top-K 索引是后续选择分支的输入。要分别统计压缩注意力本身与排序、写索引的开销。</p>
+<p><a id="ncai"></a></p>
+<div class="sl-heading-wrapper level-h4"><h4 id="nsa_compress_attention_infer">nsa_compress_attention_infer</h4><a class="sl-anchor-link" href="#nsa_compress_attention_infer"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “nsa_compress_attention_infer”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_compress_attention_infer">nsa_compress_attention_infer</a> 消费已维护的压缩 KV，输出压缩分支结果与块索引。测 Decode 时区分刚好凑满压缩块的步骤和普通步骤，记录是否触发缓存更新，否则平均时延会掩盖周期性开销。</p>
+<p><a id="nsa"></a></p>
+<div class="sl-heading-wrapper level-h4"><h4 id="nsa_selected_attention">nsa_selected_attention</h4><a class="sl-anchor-link" href="#nsa_selected_attention"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “nsa_selected_attention”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention">nsa_selected_attention</a> 根据 topkIndices 取原始 K/V，除输出外还返回 softmaxMaxOut、softmaxSumOut，供 <a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention_grad">nsa_selected_attention_grad</a> 重建概率。测试重复命中同一块的多个 Q 时，还要核对梯度累加。</p>
+<p><a id="nsai"></a></p>
+<div class="sl-heading-wrapper level-h4"><h4 id="nsa_selected_attention_infer">nsa_selected_attention_infer</h4><a class="sl-anchor-link" href="#nsa_selected_attention_infer"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “nsa_selected_attention_infer”</span></a></div>
+<p><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention_infer">nsa_selected_attention_infer</a> 融合取块与注意力。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention_infer/op_kernel/nsa_selected_attention_infer_kernel.h#L1096">QK 读 K</a> 和 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention_infer/op_kernel/nsa_selected_attention_infer_kernel.h#L1400">PV 读 V</a> 各自执行 PA 装载，<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention_infer/op_kernel/nsa_selected_attention_infer_kernel.h#L754">Softmax 附近</a> 还会从 GM 读回矩阵结果。这里不能按共享 latent 仅算一次 KV 读取。</p>
+<p>NSA 的压缩注意力会产出自身分支结果。Lightning Indexer 只负责排序选位置。CSA 则可把局部窗口与选中的压缩历史放在同一归一化域。三者都可能出现 Top-K，但改变分支连接会改变模型语义。</p>
+<p><a id="backward"></a></p>
+<div class="sl-heading-wrapper level-h2"><h2 id="7-训练反向gather-之后还要解决写冲突">7. 训练反向：Gather 之后还要解决写冲突</h2><a class="sl-anchor-link" href="#7-训练反向gather-之后还要解决写冲突"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7. 训练反向：Gather 之后还要解决写冲突”</span></a></div>
+<p>对一条 Q，令 P 是选中位置上的注意力概率，O 是输出，dO 是上游梯度。忽略 dropout，常用的分解为：</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">dV_selected = Pᵀ · dO                 dP = dO · V_selectedᵀ</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">dS = P ⊙ (dP − rowsum(dO ⊙ O))</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">dQ = scale × dS · K_selected          dK_selected = scale × dSᵀ · Q</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">最后按原索引将 dK_selected、dV_selected 累加回对应位置</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="dV_selected = Pᵀ · dO                 dP = dO · V_selectedᵀdS = P ⊙ (dP − rowsum(dO ⊙ O))dQ = scale × dS · K_selected          dK_selected = scale × dSᵀ · Q最后按原索引将 dK_selected、dV_selected 累加回对应位置"><div></div></button></div></figure></div>
+<p>两条 Q 都命中第 9 行时，该行收到两份梯度。覆盖写会丢一份。即使前向为提高搬运效率重排了行，反向也必须保存对应关系。</p>
+<table>
+<thead>
+<tr>
+<th>反向入口</th>
+<th>主要差异</th>
+<th>值得跟踪的开销</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention_grad">sparse_flash_attention_grad</a></td>
+<td><a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_attention_grad/op_kernel/arch35/sparse_flash_attention_grad_kernel.h#L76">arch35 调度</a> 从 GatherKV 到多个矩阵和向量阶段，再到 ScatterAdd</td>
+<td>选中 K 工作区、概率重建、中间梯度回读和冲突累加</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_grad">sparse_flash_mla_grad</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_grad_metadata">sparse_flash_mla_grad_metadata</a></td>
+<td>支持窗口、压缩与稀疏压缩；<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_grad/op_kernel/arch92/sparse_flash_mla_grad_block_vec_arch92.h#L155">arch92 的索引缓冲</a> 在 Gather 与 Scatter 间共享</td>
+<td>索引生存期跨越多个阶段，需防止下个 tile 提前覆盖</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/block_sparse_attention_grad">block_sparse_attention_grad</a></td>
+<td>沿块掩码计算选中区域的梯度</td>
+<td>多个 Q 块共享 KV 块时的写冲突</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/generic_block_sparse_attention_grad">generic_block_sparse_attention_grad</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/generic_block_sparse_attention_grad_metadata">generic_block_sparse_attention_grad_metadata</a></td>
+<td>layoutSparsePattern=1 按 KV 块选择 Q 块或 token，需 GradMetadata；=0 按 Q token 选择 KV 块，无此前置调用</td>
+<td>反向遍历方向决定聚合位置，不能一律沿用前向 metadata</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/nsa_selected_attention_grad">nsa_selected_attention_grad</a></td>
+<td>对选中原始块做重排与梯度计算</td>
+<td>区分原始块梯度和压缩网络的梯度</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="索引器训练的两套接口">索引器训练的两套接口</h3><a class="sl-anchor-link" href="#索引器训练的两套接口"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “索引器训练的两套接口”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>目的</th>
+<th>关联算子</th>
+<th>阅读要点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单独计算梯度或损失</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/lightning_indexer_grad">lightning_indexer_grad</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/lightning_indexer_kl_loss">lightning_indexer_kl_loss</a></td>
+<td>前者依据 sparseIndices 求索引特征与权重梯度，后者计算 teacher 与 student 分布之间的 KL</td>
+</tr>
+<tr>
+<td>融合梯度和损失</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_grad_kl_loss">dense_lightning_indexer_grad_kl_loss</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_grad_kl_loss">sparse_lightning_indexer_grad_kl_loss</a></td>
+<td>Dense 与 Sparse 分别检查打分域、选中位置和归一化统计</td>
+</tr>
+<tr>
+<td>对 KL 目标反传</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_kl_loss_grad">dense_lightning_indexer_kl_loss_grad</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_kl_loss_grad">sparse_lightning_indexer_kl_loss_grad</a></td>
+<td>检查上游梯度、主注意力统计量及是否传 sparseIndices；不要仅凭名称调换 GradKlLoss 和 KlLossGrad</td>
+</tr>
+<tr>
+<td>生成统计量</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_softmax_lse">dense_lightning_indexer_softmax_lse</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_softmax_lse_v2">dense_lightning_indexer_softmax_lse_v2</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_softmax_l1_norm">sparse_flash_mla_softmax_l1_norm</a></td>
+<td>LSE V2 增加压缩注意力和任务划分支持；SoftmaxL1Norm 为 DenseLightningIndexerKLLossGrad 提供配套输入</td>
+</tr>
+<tr>
+<td>分核准备</td>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_softmax_lse_v2_metadata">dense_lightning_indexer_softmax_lse_v2_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_softmax_l1_norm_metadata">sparse_flash_mla_softmax_l1_norm_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_kl_loss_grad_metadata">dense_lightning_indexer_kl_loss_grad_metadata</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_kl_loss_grad_metadata">sparse_lightning_indexer_kl_loss_grad_metadata</a></td>
+<td>匹配各自的任务格式。运行这些算子不会产生主注意力输出</td>
+</tr>
+</tbody>
+</table>
+<p>这里有两处实质性的流水差异。</p>
+<ol>
+<li><strong>谁生成目标分布。</strong> <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/dense_lightning_indexer_kl_loss_grad/README.md#L17">Dense 版本</a> 输入提前计算的 attnSoftmaxL1Norm 和 softmaxLse，遍历全部 Key；<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_kl_loss_grad/README.md#L17">Sparse 版本</a> 输入 attnSoftmaxL1Norm 和 sparseIndices。两者都输出 dq、dk、dw、softmaxOut，不直接返回 loss。与融合 GradKlLoss 比较时，要把提前生成统计量的时间与额外读写计入。只测反向主核会漏算移到前面的工作。</li>
+<li><strong>谁负责读取离散行。</strong> <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_flash_mla_softmax_l1_norm/op_kernel/arch35/sparse_flash_mla_softmax_l1_norm.py#L170">SoftmaxL1Norm 的 arch35 DSL</a> 在 gather_k 中逐行读取索引，遇负值停止，先装入 ND 槽，再移动到 NZ 槽。具体 MTE2 指令应以降低后的代码为准。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_kl_loss_grad/op_kernel/arch35/sparse_lightning_indexer_kl_loss_grad_regbase_common.h#L43">Sparse KL 反向的调度条件</a> 则把 kTaskId 为 4 的倍数、且含本次在内至少还剩 4 个任务的 tile 标记为 AIC Gather 候选。<a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_kl_loss_grad/op_kernel/arch35/sparse_lightning_indexer_kl_loss_grad_cube_block.h#L234">Cube 侧</a> 和 <a href="https://gitcode.com/cann/ops-transformer/blob/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/attention/sparse_lightning_indexer_kl_loss_grad/op_kernel/arch35/sparse_lightning_indexer_kl_loss_grad_vector_block.h#L600">Vector 侧</a> 都检查这一条件。可见离散行收集并不总归 AIV，核间分工还受尾块影响。</li>
+</ol>
+<p><a id="experimental"></a></p>
+<div class="sl-heading-wrapper level-h2"><h2 id="8-experimental-目录还提供了哪些实现">8. experimental 目录还提供了哪些实现？</h2><a class="sl-anchor-link" href="#8-experimental-目录还提供了哪些实现"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “8. experimental 目录还提供了哪些实现？”</span></a></div>
+<p>以下是对照入口，接口成熟度、构建方式和主线不同。这里按源码用途归类，未对每一个实验组合做设备验证。</p>
+<table>
+<thead>
+<tr>
+<th>目录</th>
+<th>能用来研究的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/block_indexer_rearrange">block_indexer_rearrange</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/minimax_build_k2q_csr">minimax_build_k2q_csr</a></td>
+<td>前者把块 ID 展开成 token 列表，后者将 Q→KV 的映射转换为以 KV 为行的 CSR。展开与转置解决不同问题</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/minimax_sparse_attention_split_kv">minimax_sparse_attention_split_kv</a></td>
+<td>沿 KV 切分后输出局部 max/sum 的位置，检查短 Q 提升并行度所付出的统计量成本</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/sparse_attn_sharedkv">sparse_attn_sharedkv</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/kv_quant_sparse_attn_sharedkv">kv_quant_sparse_attn_sharedkv</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/turbo_quant_sparse_attn_sharedkv">turbo_quant_sparse_attn_sharedkv</a></td>
+<td>比较共享 KV、量化和 TurboQuant 缓存。重点核对输入行宽、量化信息和 SCFA/SWA 入口</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/sparse_flash_attention_antiquant">sparse_flash_attention_antiquant</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/sparse_flash_attention_antiquant_v2">sparse_flash_attention_antiquant_v2</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/turbo_quant_sparse_flash_attention">turbo_quant_sparse_flash_attention</a></td>
+<td>比较反量化与打包输入，检查同名参数是否沿用相同的 scale 布局</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/quant_block_sparse_attn">quant_block_sparse_attn</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/blitz_sparse_attention">blitz_sparse_attention</a></td>
+<td>量化块稀疏与支持 sparse 优化的全量推理路径。先辨别稀疏由块列表还是可见范围表达</td>
+</tr>
+<tr>
+<td><a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/mixed_quant_sparse_flash_mla_v2">mixed_quant_sparse_flash_mla_v2</a>、<a href="https://gitcode.com/cann/ops-transformer/tree/6c1b2622dcdeae677764b7025fb3c5d04903ea1d/experimental/attention/quant_sparse_flash_mla_v2">quant_sparse_flash_mla_v2</a></td>
+<td>此提交为 op_dsl 与 torch_extension 目录，不能据名称推断存在同名 Ascend C op_kernel</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="9-怎样验证选型和优化">9. 怎样验证选型和优化</h2><a class="sl-anchor-link" href="#9-怎样验证选型和优化"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “9. 怎样验证选型和优化”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="先做功能对照">先做功能对照</h3><a class="sl-anchor-link" href="#先做功能对照"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “先做功能对照”</span></a></div>
+<ol>
+<li>构造相同的可见位置集合，用直接索引加 FP32 Softmax 做参考。分别覆盖逻辑与物理索引、逆序、末页、−1 填充、全无效及因果边界。全无效行按接口约定验收。</li>
+<li>CSA 把窗口和压缩历史的有效分数拼接后统一归一化。量化输入用同一份解包还原结果做参考，分开记录量化误差和内核误差。</li>
+<li>两级 Top-K 检查最终位置是否全部属于候选集合，同时报告与全量打分的召回率。反向增加多个 Q 共享同一 KV 的用例，检查 dK/dV 累加。</li>
+<li>先确认实际命中的芯片、模板、数据格式、分核与 Split 数，再解释任何计时差异。</li>
+</ol>
+<div class="sl-heading-wrapper level-h3"><h3 id="再做性能对照">再做性能对照</h3><a class="sl-anchor-link" href="#再做性能对照"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “再做性能对照”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>想定位的瓶颈</th>
+<th>固定项</th>
+<th>改变项</th>
+<th>观察证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单行发起过多</td>
+<td>有效 K、行宽和数据内容</td>
+<td>物理页顺序、配对或 Gather 路径</td>
+<td>发起次数、偏移生成时间、AIV MTE2 等待</td>
+</tr>
+<tr>
+<td>GM 中转过多</td>
+<td>相同展开行宽、相同任务</td>
+<td>合法的直送与中转模板</td>
+<td>MTE3 写量、AIC MTE2 重读量、跨核等待</td>
+</tr>
+<tr>
+<td>块内浪费</td>
+<td>目标可见域或统一精度门槛</td>
+<td>块长、块内有效比例</td>
+<td>实际读取行数、有效行数、Cube 工作量</td>
+</tr>
+<tr>
+<td>分核不均</td>
+<td>batch 总有效 token 数</td>
+<td>各请求长度分布、分片数</td>
+<td>最慢核、空分片、Metadata 与 Merge 耗时</td>
+</tr>
+<tr>
+<td>索引阶段抵消收益</td>
+<td>主注意力形状与精度目标</td>
+<td>外部固定索引、单级、两级</td>
+<td>选择时间、主核时间、串联端到端延迟与召回率</td>
+</tr>
+</tbody>
+</table>
+<p>建议每个实验保存提交号、设备、CANN、编译参数、B/S1/S2、头数、D、页长、K、有效长度分布、索引布局、warmup 和计时次数。用 msprof 区分 AIC/AIV 的 MTE2、MTE3、Vector、Cube 和事件等待。另做关闭采样的端到端 P50/P99，避免把并行阶段的忙时直接相加。</p>
+<p><strong>选型结论。</strong> 已有 token 索引先检查 SFA，原始窗口与压缩历史联合归一化先检查 SparseFlashMla，已有块级可见性先看 BSA/GBSA。对性能最有解释力的三个数字是实际读入的有效行数、同一份数据跨 GM 的次数，以及最后一个消费者等待的时间。没有这三项，单凭 Top-K、位宽或流水级数无法判定哪种实现更快。</p>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/kernel-optimization/ascend-c/double/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>上一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>双缓冲优化</span></span></a><a href="/kernel-optimization/cce/guide/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>下一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>算子开发入门</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

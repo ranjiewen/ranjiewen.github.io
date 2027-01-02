@@ -1,0 +1,495 @@
+<!DOCTYPE html><html lang="zh-CN" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>SGLang HiCache · 分层缓存的预取、回载与备份 | Ranjiewen</title><link rel="canonical" href="https://ranjiewen.github.io/llm-inference/sglang/hicache/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="SGLang HiCache · 分层缓存的预取、回载与备份"/><meta property="og:type" content="article"/><meta property="og:url" content="https://ranjiewen.github.io/llm-inference/sglang/hicache/"/><meta property="og:locale" content="zh-CN"/><meta property="og:description" content="从一条长前缀请求追踪存储预取、主机回载、逐层同步和异步备份，分析不同写策略与等待策略的成本。"/><meta property="og:site_name" content="Ranjiewen"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="从一条长前缀请求追踪存储预取、主机回载、逐层同步和异步备份，分析不同写策略与等待策略的成本。"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/common.fEyCuzI5.css"><script type="module" src="/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>跳转到内容</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/" class="site-title sl-flex" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Ranjiewen</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;搜索&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="搜索" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>搜索</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="搜索" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>取消</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.DHozVTZK.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="主要" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>菜单</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="11743h8" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/archives/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>文章归档</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>LLM 推理</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>DeepInfer</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/ascend-build-info/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾编译安装</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/v41/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>V4.1 Flash 整网分析</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/ascend950dt-quantization-operators/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>V4.1 量化与算子</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/deepinfer/cache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>环形状态缓存</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>SGLang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/ascend-commands/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾部署与压测</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/radix/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Radix Cache 与 Mamba</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/hicache/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>HiCache 分层缓存</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/pcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>PCP 与共享前缀</span></a></li><li data-astro-cid-rmhv4bp6><a href="/llm-inference/sglang/kda-replayssm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>ReplaySSM 延迟合并</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>算子优化</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Ascend C</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>向量加法入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/double/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>双缓冲优化</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/ascend-c/ops-transformer-sparse-attention/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>稀疏注意力源码</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>CCE</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>算子开发入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/cce/rms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Matmul + RMSNorm</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>TileLang</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/design/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>GPU 与 NPU 架构</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/guide/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾算子开发</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/tilelang/ub/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>UB 预算与流水</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Triton</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>昇腾编程入门</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/mask/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>尾块掩码与归约</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-simt/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>950 SIMT 编译链</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-vv-tuning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>950 VV 调优</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/ascend-950-cv-tuning/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>950 CV 调优</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/repositories/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>算子仓库索引</span></a></li><li data-astro-cid-rmhv4bp6><a href="/kernel-optimization/triton/sfa/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>SFA 推理算子</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Ascend NPU</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>硬件架构</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/npu-3510/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>3510 架构与迁移</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/cube/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cube 与 Vector 流水</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/ub-bank-conflict/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>UB Bank 冲突</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/architecture/dcache/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DCache 一致性</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>HCCL</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/hccl/allreduce-hccl-hcomm-shmem/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>AllReduce 与三仓分工</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/hccl/comm/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>通信掩盖率测量</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>经典算子</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/classic-operators/megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MegaMoE 通算融合</span></a></li><li data-astro-cid-rmhv4bp6><a href="/ascend-npu/deepgemm-megamoe/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MegaMoE 源码解析</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>工程实践</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="12"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/engineering/ai-infra-resources/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>AI Infra 学习地图</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>benchmark</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="13"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/engineering/benchmark/bench/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>冷启动与稳态计时</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>阅读笔记</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="14"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>papers</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="15"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/others/papers/notes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>系统论文阅读方法</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/about/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>关于我</span></a></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>选择主题</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>深色</option><option value="light" data-astro-cid-2z5xp7gb>浅色</option><option value="auto" selected data-astro-cid-2z5xp7gb>自动</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>本页内容<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-三层数据两类索引" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. 三层数据，两类索引</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-从请求入队到第一层-attention" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 从请求入队到第一层 Attention</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#21-只向-l3-查询本地前缀之后的部分" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.1 只向 L3 查询本地前缀之后的部分</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#22-到了准入时刻还要等存储吗" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.2 到了准入时刻，还要等存储吗？</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#23-主机命中如何转成设备前缀" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.3 主机命中如何转成设备前缀</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#24-批量提交按层消费" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.4 批量提交，按层消费</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-写路径如何决定下一次能否命中" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. 写路径如何决定下一次能否命中</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-算清一次命中的成本" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. 算清一次命中的成本</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-如何验证和定位瓶颈" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. 如何验证和定位瓶颈</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-案例分析ultracache-如何接入-hicache" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. 案例分析：UltraCache 如何接入 HiCache</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#61-同一台机器上的两份主机内存" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.1 同一台机器上的两份主机内存</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#62-跟踪一次跨机读找出两处截断点" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.2 跟踪一次跨机读，找出两处截断点</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#63-写入成功后哪些故障还能恢复" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.3 写入成功后，哪些故障还能恢复？</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#64-如何解读文章中的性能数字" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.4 如何解读文章中的性能数字</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#7-从-ultracache-到-mflashkv当-ssd-进入-decode-关键路径" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>7. 从 UltraCache 到 MFlashKV：当 SSD 进入 Decode 关键路径</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#71-为什么提前两层选块" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.1 为什么提前两层选块</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#72-用每层的时间预算评估-ssd" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.2 用每层的时间预算评估 SSD</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#73-对照-sglang-源码先接入-io再讨论模型改造" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.3 对照 SGLang 源码：先接入 I/O，再讨论模型改造</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#参考资料" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>参考资料</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">本页内容</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>概述</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#1-三层数据两类索引" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>1. 三层数据，两类索引</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#2-从请求入队到第一层-attention" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>2. 从请求入队到第一层 Attention</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#21-只向-l3-查询本地前缀之后的部分" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.1 只向 L3 查询本地前缀之后的部分</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#22-到了准入时刻还要等存储吗" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.2 到了准入时刻，还要等存储吗？</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#23-主机命中如何转成设备前缀" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.3 主机命中如何转成设备前缀</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#24-批量提交按层消费" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>2.4 批量提交，按层消费</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#3-写路径如何决定下一次能否命中" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>3. 写路径如何决定下一次能否命中</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#4-算清一次命中的成本" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>4. 算清一次命中的成本</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#5-如何验证和定位瓶颈" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>5. 如何验证和定位瓶颈</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#6-案例分析ultracache-如何接入-hicache" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>6. 案例分析：UltraCache 如何接入 HiCache</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#61-同一台机器上的两份主机内存" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.1 同一台机器上的两份主机内存</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#62-跟踪一次跨机读找出两处截断点" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.2 跟踪一次跨机读，找出两处截断点</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#63-写入成功后哪些故障还能恢复" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.3 写入成功后，哪些故障还能恢复？</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#64-如何解读文章中的性能数字" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>6.4 如何解读文章中的性能数字</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#7-从-ultracache-到-mflashkv当-ssd-进入-decode-关键路径" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>7. 从 UltraCache 到 MFlashKV：当 SSD 进入 Decode 关键路径</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#71-为什么提前两层选块" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.1 为什么提前两层选块</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#72-用每层的时间预算评估-ssd" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.2 用每层的时间预算评估 SSD</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#73-对照-sglang-源码先接入-io再讨论模型改造" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>7.3 对照 SGLang 源码：先接入 I/O，再讨论模型改造</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#参考资料" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>参考资料</span></a></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="zh-CN" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>SGLang HiCache · 分层缓存的预取、回载与备份</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>2026-12-30 · <a href="https://github.com/sgl-project/sglang/tree/699b344fc796b024ac3a96d2e6a167d23645d96d">SGLang 699b344fc</a> · 源码静态分析</p>
+<p>假设一次请求有 8,193 个输入 token。前 2,048 个的 KV 在 GPU 上，接下来 2,048 个只在主机内存里，再往后的 3,072 个能从共享存储读到。调度器能直接跳过 7,168 个 token 的计算吗？</p>
+<p><strong>只有当这三段构成连续前缀、回载获得设备空间、计算流能按层等到数据时，才可以。</strong> 其中 5,120 个 token 的 KV 仍要传入 GPU。理解 HiCache 的关键，是分开看树上匹配了多少、调度器承诺加载多少、每层现在能读取多少。</p>
+<p>本文沿普通 Full Attention、原生 HiCache、非 buffer 模式展开，假设页长 64，缓存键相容，未启用外部 linker。混合模型还要检查窗口和递推状态，见<a href="../radix/">Radix Cache 与 Mamba</a>。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="1-三层数据两类索引">1. 三层数据，两类索引</h2><a class="sl-anchor-link" href="#1-三层数据两类索引"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “1. 三层数据，两类索引”</span></a></div>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.w36nc.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">Scheduler ── 请求匹配、等待、准入 ──► UnifiedRadixCache</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                      </span></span><span style="--0:#d6deeb;--1:#403f53">├─ UnifiedTreeCore  前缀、驻留状态、备份决策</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                      </span></span><span style="--0:#d6deeb;--1:#403f53">└─ HiCacheController  传输队列、事件、存储线程</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">             </span></span><span style="--0:#d6deeb;--1:#403f53">回载 H2D                     预取 get</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53"> </span></span><span style="--0:#d6deeb;--1:#403f53">L1 设备 KV ◄──────────── L2 主机 KV ◄──────────── L3 存储后端（可选）</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">            </span></span><span style="--0:#d6deeb;--1:#403f53">────────────►            ────────────►</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">             </span></span><span style="--0:#d6deeb;--1:#403f53">备份 D2H                     写入 set</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="Scheduler ── 请求匹配、等待、准入 ──► UnifiedRadixCache                                      ├─ UnifiedTreeCore  前缀、驻留状态、备份决策                                      └─ HiCacheController  传输队列、事件、存储线程             回载 H2D                     预取 get L1 设备 KV ◄──────────── L2 主机 KV ◄──────────── L3 存储后端（可选）            ────────────►            ────────────►             备份 D2H                     写入 set"><div></div></button></div></figure></div>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>如何定位数据</th>
+<th>对请求的意义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 设备显存</td>
+<td>本地树路径与设备池索引</td>
+<td>Attention 可复用已有 KV</td>
+</tr>
+<tr>
+<td>L2 主机内存</td>
+<td>同一逻辑路径关联的主机池索引</td>
+<td>设备副本淘汰后仍有恢复来源</td>
+</tr>
+<tr>
+<td>L3 外部存储</td>
+<td>从上一个页哈希和后续 token 推导的页键</td>
+<td>本地树没有记录的后续页也可查询</td>
+</tr>
+</tbody>
+</table>
+<p>本地树管理的是前缀及其驻留状态。一个节点可以同时有设备和主机副本，因此统计命中时要按位置去重。L3 通过后端接口查询，其他进程无需理解本进程的显存地址。相同一页 token 接在不同上下文后，Attention 产生的 KV 可能不同，这也是查询需要带入前序哈希的原因。</p>
+<p>代码分工可从 <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py#L515">UnifiedTreeCore</a>、<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_radix_cache.py#L284">UnifiedRadixCache</a> 和 <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L381">HiCacheController</a> 三处对照阅读。树决定哪些节点需要备份，缓存对象维护请求与在途操作的关联，控制器负责提交搬运并报告完成。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="2-从请求入队到第一层-attention">2. 从请求入队到第一层 Attention</h2><a class="sl-anchor-link" href="#2-从请求入队到第一层-attention"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2. 从请求入队到第一层 Attention”</span></a></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="21-只向-l3-查询本地前缀之后的部分">2.1 只向 L3 查询本地前缀之后的部分</h3><a class="sl-anchor-link" href="#21-只向-l3-查询本地前缀之后的部分"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.1 只向 L3 查询本地前缀之后的部分”</span></a></div>
+<p><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/scheduler.py#L4920">Scheduler 的预取入口</a> 先检查主机锚点。在本文路径中，根节点或已有备份的节点可以作为起点。调度器计算可查询上界，再从完整输入切出待查区间。下面省略了旁支和参数。</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="python"><code><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5F636F"># 等价流程示意</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">suffix </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> req.full_untruncated_fill_ids[matched_len:match_end]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">tree_cache.</span><span style="--0:#B2CCD6;--1:#096E72">prefetch_from_storage</span><span style="--0:#D6DEEB;--1:#403F53">(</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#82AAFF;--1:#3B61B0">    </span></span><span style="--0:#82AAFF;--1:#3B61B0">req.cache_request_handle</span><span style="--0:#D9F5DD;--1:#111111">,</span><span style="--0:#82AAFF;--1:#3B61B0"> last_host_node</span><span style="--0:#D9F5DD;--1:#111111">,</span><span style="--0:#82AAFF;--1:#3B61B0"> suffix</span><span style="--0:#D9F5DD;--1:#111111">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#82AAFF;--1:#3B61B0">    </span></span><span style="--0:#82AAFF;--1:#3B61B0">tree_cache.</span><span style="--0:#B2CCD6;--1:#096E72">get_last_hash_value</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#82AAFF;--1:#3B61B0">last_host_node</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#D9F5DD;--1:#111111">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#919F9F;--1:#5F636F"># 其余参数省略</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">)</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="# 等价流程示意suffix = req.full_untruncated_fill_ids[matched_len:match_end]tree_cache.prefetch_from_storage(    req.cache_request_handle, last_host_node, suffix,    tree_cache.get_last_hash_value(last_host_node),    # 其余参数省略)"><div></div></button></div></figure></div>
+<p>开篇例子中，本地连续前缀结束在 4,096。若可查询上界为 8,192，待查区间就是 64 页。最后一个输入 token 留给前向计算以产生 logits。实际边界由请求和存储预取逻辑共同决定。</p>
+<p><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1675">控制器的存储查询</a> 调用 <code dir="auto">get_storage_hash_str</code>，分批执行 <code dir="auto">batch_exists</code>。每批只接受开头连续命中的页，遇到短命中就停止。假设第 49 页缺失，即便第 50 页存在，本次也只能继续复用前 48 页。</p>
+<p>多 rank 下，<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1747">同步查询结果</a> 对相关通信组内的命中 token 数取最小值。若两个 rank 各自查到 48、46 页，共同可用上限就是 46 页。查询只证明后端报告存在，后续还要由 I/O 线程读取数据并确认进度。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="22-到了准入时刻还要等存储吗">2.2 到了准入时刻，还要等存储吗？</h3><a class="sl-anchor-link" href="#22-到了准入时刻还要等存储吗"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.2 到了准入时刻，还要等存储吗？”</span></a></div>
+<p><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/scheduler.py#L6308">调度器轮询</a> 调用 <code dir="auto">check_prefetch_progress</code>。在普通路径中，<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_radix_cache.py#L4118">停止条件</a> 影响请求能否结束等待。这个选择决定了多少存储延迟会暴露给用户。</p>
+<table>
+<thead>
+<tr>
+<th>策略</th>
+<th>源码行为</th>
+<th>主要代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">best_effort</code></td>
+<td>轮询时允许提前终止预取</td>
+<td>排队时间短时可能只拿到少量页</td>
+</tr>
+<tr>
+<td><code dir="auto">wait_complete</code></td>
+<td>轮询不主动截断，等完成确认处理</td>
+<td>慢存储或慢 rank 可能拉高尾延迟</td>
+</tr>
+<tr>
+<td><code dir="auto">timeout</code></td>
+<td>调度周期统一判断截止时间，轮询读取结果</td>
+<td>需要在等待时间与重算量之间取舍</td>
+</tr>
+</tbody>
+</table>
+<p>例如 48 页均可查到，但准入时只有 16 页已确认可复用。若此时截断且回载成功，连续前缀为 4,096 + 1,024 = 5,120，仍需计算 3,073 个 token。等齐 48 页可以再少算 2,048 个 token，但要多等剩余 I/O，并多传 2,048 个 token 的 KV。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="23-主机命中如何转成设备前缀">2.3 主机命中如何转成设备前缀</h3><a class="sl-anchor-link" href="#23-主机命中如何转成设备前缀"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.3 主机命中如何转成设备前缀”</span></a></div>
+<p><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/scheduler_components/prefill_admission.py#L1260">Prefill 准入代码</a> 先保存 <code dir="auto">promised_host_hit</code>，再在内存预算作用域内调用 <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_radix_cache.py#L6093">init_load_back</a>。读取这段代码时要区分三种结果。</p>
+<ul>
+<li>返回 <code dir="auto">None</code> 时，本轮拒绝准入，稍后重试。例如同一锚点仍在回载。</li>
+<li>返回零加载量时，要从可用设备锚点继续计算。不能把主机命中量直接计入设备前缀。</li>
+<li>返回正数时，若小于承诺的 FULL token 数，准入代码直接抛出异常。混合状态恢复有时还会暴露更多已驻留的 FULL 页，因此代码也处理大于承诺量的情况。</li>
+</ul>
+<p>这里有两个不同阶段的边界。<strong>L3 预取可以提前结束，已经向准入逻辑承诺的 FULL 回载却不能只兑现一部分正数。</strong> 前者改变候选前缀长度，后者会破坏已批准的计算范围和内存预算。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="24-批量提交按层消费">2.4 批量提交，按层消费</h3><a class="sl-anchor-link" href="#24-批量提交按层消费"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “2.4 批量提交，按层消费”</span></a></div>
+<p><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/scheduler.py#L6416">组批结束时</a>，调度器调用 <code dir="auto">ready_to_load_host_cache</code>。<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1331">start_loading</a> 合并待加载操作，向传输引擎提交 H2D，将 <code dir="auto">producer_event.complete</code> 注册为每层完成时的回调，并把整批完成事件放入 <code dir="auto">ack_load_queue</code>。</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">时间向右 →</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">H2D 流      [拷贝第 0 层][拷贝第 1 层][拷贝第 2 层]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                       </span></span><span style="--0:#d6deeb;--1:#403f53">↓ event 0    ↓ event 1    ↓ event 2</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">计算流                 [计算第 0 层  ][计算第 1 层  ][计算第 2 层]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="时间向右 →H2D 流      [拷贝第 0 层][拷贝第 1 层][拷贝第 2 层]                       ↓ event 0    ↓ event 1    ↓ event 2计算流                 [计算第 0 层  ][计算第 1 层  ][计算第 2 层]"><div></div></button></div></figure></div>
+<p>示意图假设拷贝能跟上计算。<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/memory_pool.py#L3432">内存池读取路径</a> 使用 <code dir="auto">wait_until(layer_id - start_layer)</code> 建立当前层依赖。若下一层拷贝较慢，计算流仍会等待。逐层事件保证本层读取安全，整批完成确认供 <code dir="auto">loading_check</code> 等逻辑收尾。两者解决的问题不同。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="3-写路径如何决定下一次能否命中">3. 写路径如何决定下一次能否命中</h2><a class="sl-anchor-link" href="#3-写路径如何决定下一次能否命中"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “3. 写路径如何决定下一次能否命中”</span></a></div>
+<p>考虑树上有一条路径 <code dir="auto">root → A → B</code>。如果只有 B 备份成功，A 又从设备消失，下次请求就无法从根沿连续前缀恢复到 B。<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py#L3100">构造备份动作时</a>，普通直写路径会向上收集缺少备份的祖先，再反转列表，先处理 A。</p>
+<table>
+<thead>
+<tr>
+<th>写策略</th>
+<th>本版本的触发方式</th>
+<th>适合观察的负载</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">write_through</code></td>
+<td>节点计数阈值为 1</td>
+<td>共享前缀很快会再次访问</td>
+</tr>
+<tr>
+<td><code dir="auto">write_through_selective</code></td>
+<td>节点计数阈值为 2</td>
+<td>一次性长输入与热点混合</td>
+</tr>
+<tr>
+<td><code dir="auto">write_back</code></td>
+<td>跳过命中计数触发路径，在淘汰时处理回写</td>
+<td>设备驻留期间重复访问多，主动备份成本高</td>
+</tr>
+</tbody>
+</table>
+<p>阈值来自<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_radix_cache.py#L792">缓存初始化</a>。<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_cache/unified_tree_core.py#L1299">计数检查</a> 还会跳过已淘汰节点，并检查是否已有备份。计数单位是节点访问逻辑中的增量，不能直接换算成独立用户数或请求数。</p>
+<p>普通直写流程可以沿以下函数追踪。</p>
+<ol>
+<li>树产生 <code dir="auto">BackupKV</code>。缓存对象将节点排队，避免对已排队或正在写入的节点重复提交。</li>
+<li><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_radix_cache.py#L6432">批量申请主机空间</a> 失败时，按祖先优先的顺序逐节点重试。父节点未备份时释放相应排队项，避免产生无法沿前缀到达的副本。</li>
+<li><a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1167">控制器提交 D2H</a>。树侧通过 <code dir="auto">_finish_write_through_ack</code> 处理完成确认。已提交的异步拷贝仍依赖源数据，回收设备槽位时必须遵守事件顺序。</li>
+<li>启用 L3 后还有独立的 <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_radix_cache.py#L3728">write_storage</a> 和后台写入流程。排查跨实例复用失败时，应分别检查主机备份与后端写入确认。</li>
+</ol>
+<p>因此，直写把一部分传输提前到设备仍有余量时，回写则可能让腾出显存的过程与 D2H 竞争。对一次性长文档，提前复制大量不会复用的页还会挤占主机容量。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="4-算清一次命中的成本">4. 算清一次命中的成本</h2><a class="sl-anchor-link" href="#4-算清一次命中的成本"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “4. 算清一次命中的成本”</span></a></div>
+<p>沿用开篇例子，假设 48 页全部读回，各层都使用标准 MHA 或 GQA 的 K、V 张量。单 rank 每 token 的数据量可近似为：</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">2 × 层数 × 本 rank 的 KV 头数 × head_dim × 每元素字节数</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">= 2 × 32 × 8 × 128 × 2 = 128 KiB</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="2 × 层数 × 本 rank 的 KV 头数 × head_dim × 每元素字节数= 2 × 32 × 8 × 128 × 2 = 128 KiB"><div></div></button></div></figure></div>
+<table>
+<thead>
+<tr>
+<th>输入位置（左闭右开）</th>
+<th>来源</th>
+<th>本次新增传输</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>[0, 2048)</td>
+<td>GPU</td>
+<td>无</td>
+</tr>
+<tr>
+<td>[2048, 4096)</td>
+<td>主机</td>
+<td>H2D 256 MiB</td>
+</tr>
+<tr>
+<td>[4096, 7168)</td>
+<td>存储</td>
+<td>读入主机 384 MiB，再 H2D 384 MiB</td>
+</tr>
+<tr>
+<td>[7168, 8193)</td>
+<td>新计算</td>
+<td>Prefill 1,025 个 token</td>
+</tr>
+</tbody>
+</table>
+<p>若实测 H2D 有效带宽为 25 GiB/s，640 MiB 的纯传输时间约为 25 ms。这个估算不含分配、排队和同步，也未扣除与计算重叠的部分。MLA、量化、滑窗和跨 rank 复制需要按实际池布局重新估算。</p>
+<p>决定是否值得等待 L3 时，应与 <strong>L1 + L2 已开启</strong> 的基线比较。只计算 L3 额外省下的 Prefill 时间，再减去未被排队和计算掩盖的存储读取、额外 H2D 与同步开销。剩余 token 仍要关注历史 KV，不能按跳过的 token 比例线性预测首 token 延迟。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="5-如何验证和定位瓶颈">5. 如何验证和定位瓶颈</h2><a class="sl-anchor-link" href="#5-如何验证和定位瓶颈"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “5. 如何验证和定位瓶颈”</span></a></div>
+<p>固定模型、并行度、页长、输入长度和生成长度。构造一组共享长前缀且尾部不同的请求，再准备等长随机前缀作为对照。分别记录冷启动与预热后的 TTFT P50/P99、吞吐、实际 Prefill token 数、传输字节和等待时间。</p>
+<table>
+<thead>
+<tr>
+<th>实验</th>
+<th>如何构造</th>
+<th>应核对的证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 热命中</td>
+<td>同实例立即重复前缀</td>
+<td>设备匹配长度增长，几乎没有回载</td>
+</tr>
+<tr>
+<td>L2 恢复</td>
+<td>关闭 L3，插入其他请求挤出目标设备页，确认主机副本仍在</td>
+<td>主机命中与实际回载量相符，H2D 增加</td>
+</tr>
+<tr>
+<td>L3 恢复</td>
+<td>等后端写入完成，用兼容配置的空本地缓存实例读取同一后端</td>
+<td>分别记录查询、读回确认、准入回载三个长度</td>
+</tr>
+<tr>
+<td>等待策略对照</td>
+<td>固定到达率和后端负载，依次切换三种停止策略</td>
+<td>对比省下的计算与新增的尾延迟</td>
+</tr>
+</tbody>
+</table>
+<p>如果查询命中高但 Prefill 量没有下降，先查各 rank 的最短前缀，再查提前终止时已确认的页数，最后看 <code dir="auto">host_loaded_length</code>。如果 Prefill 已明显减少但 TTFT 变差，就在时间线上分离存储等待、H2D 和逐层等待，避免把能重叠的耗时重复相加。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="6-案例分析ultracache-如何接入-hicache">6. 案例分析：UltraCache 如何接入 HiCache</h2><a class="sl-anchor-link" href="#6-案例分析ultracache-如何接入-hicache"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6. 案例分析：UltraCache 如何接入 HiCache”</span></a></div>
+<p>腾讯技术工程刘金明的<a href="https://mp.weixin.qq.com/s/T0dWhlu5zu6evvYvW2aw5A">《UltraCache：高性能 KV Cache 架构实践》</a>（2026-12-29）讨论了一个本地前缀树解决不了的问题：推理实例 A 下线后，实例 B 怎样继续复用长文档？作者把每台推理机的空闲资源组织成共享缓存池。这样扩容会同时增加计算和缓存资源，缩容也会同时带走两者。理解这个取舍，才能看懂文章为什么花大量篇幅讨论路由与冷备。</p>
+<p>下文的 UltraCache 内部行为和实测数据来自原文。当前源码快照的 <code dir="auto">mem_cache</code> 目录未找到 UltraCache 专用实现，代码对照以 HiCache 通用接口为界。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="61-同一台机器上的两份主机内存">6.1 同一台机器上的两份主机内存</h3><a class="sl-anchor-link" href="#61-同一台机器上的两份主机内存"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6.1 同一台机器上的两份主机内存”</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">推理进程 B                                      Master</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">HiCache L1（GPU）                               │ 成员快照</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">       </span></span><span style="--0:#d6deeb;--1:#403f53">↕ H2D / D2H                                ↓</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">HiCache L2（本实例的 Host 页） ←→ UltraCache Client</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                     </span></span><span style="--0:#d6deeb;--1:#403f53">├─ 本机 Server ─┐</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                     </span></span><span style="--0:#d6deeb;--1:#403f53">└─ RDMA → 远端 Server</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                                    </span></span><span style="--0:#d6deeb;--1:#403f53">│</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                </span></span><span style="--0:#d6deeb;--1:#403f53">L3 各 Server 管理自己的内存索引</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                     </span></span><span style="--0:#d6deeb;--1:#403f53">├─ 可选本地 SSD</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                                     </span></span><span style="--0:#d6deeb;--1:#403f53">└─ 可选共享 WFS</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="推理进程 B                                      Master  HiCache L1（GPU）                               │ 成员快照       ↕ H2D / D2H                                ↓  HiCache L2（本实例的 Host 页） ←→ UltraCache Client                                     ├─ 本机 Server ─┐                                     └─ RDMA → 远端 Server                                                    │                                L3 各 Server 管理自己的内存索引                                     ├─ 可选本地 SSD                                     └─ 可选共享 WFS"><div></div></button></div></figure></div>
+<p><strong>区分 L2 和 L3 要看谁管理、谁能复用。</strong> 即使请求命中了同机 Server 的 DRAM，它也算 L3 命中。规划容量时要分别给引擎主机池和 Server 留空间，不能把同一份空闲内存算两次。SSD 与 WFS 是后端内部可独立启用的副本，写 WFS 无需先写完 SSD。</p>
+<p>原文第 2 节的路由可以拆成三个问题。</p>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>决策依据</th>
+<th>排障含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>哪些节点互相可达？</td>
+<td>App ID、平台集群、资源标签共同决定缓存池</td>
+<td>相同 App ID 可能落到不同 RDMA 域</td>
+</tr>
+<tr>
+<td>哪些 KV 可以共享？</td>
+<td>模型、兼容标签、PP 阶段及分片布局</td>
+<td>同阶段内容相同的 MLA 主 KV 可共享，按 TP 切分的 MHA 要区分分片</td>
+</tr>
+<tr>
+<td>哪个节点持有对象？</td>
+<td>Client 依据成员快照和一致性哈希环计算归属，Server 查询本地索引</td>
+<td>Master 无需处理每页位置查询，成员变化时要考虑新旧路由</td>
+</tr>
+</tbody>
+</table>
+<p>HiCache 的前序哈希回答“这是哪段上下文”，UltraCache 的哈希环回答“向谁查询”。一段连续前缀可以分散在多台机器上，因此并行查询后必须恢复原页序。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="62-跟踪一次跨机读找出两处截断点">6.2 跟踪一次跨机读，找出两处截断点</h3><a class="sl-anchor-link" href="#62-跟踪一次跨机读找出两处截断点"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6.2 跟踪一次跨机读，找出两处截断点”</span></a></div>
+<p>沿用原文第 2.4 节的四页案例，假设 P1、P3 在节点 A，P2、P4 在节点 B。两个节点并发返回后，Client 按页序得到 <code dir="auto">[命中, 命中, 缺失, 命中]</code>。</p>
+<ol>
+<li><strong>探测阶段。</strong> <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1675">查询代码</a> 将 <code dir="auto">batch_exists</code> 的返回值当作连续页数。这里正确值是 2。若返回命中总数 3，控制器会对前三个键发起读取，把缺失的 P3 也算进去。P4 虽然存在，却不能跳过 P3 使用。</li>
+<li><strong>读取阶段。</strong> 假如探测后 P2 又被淘汰，<a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1422-L1437">通用直接读取路径</a> 会检查 <code dir="auto">batch_get_v1</code> 返回的逐页结果，遇到首个失败就停止累计。此时本批只能确认 P1。多 rank 场景还要受共同进度限制。</li>
+<li><strong>计算阶段。</strong> 成功读到的页进入引擎主机池，再走第 2 节的回载和逐层等待。排查性能时，建议同时记录探测命中页数、连续读回页数和最终复用 token 数。</li>
+</ol>
+<p>原文第 3.2 节还解释了为什么需要知道目标 Host 页的位置。以 <code dir="auto">page_first_direct</code> 为例，4 MiB 对象可能散落在四个块里。若这些块共享注册句柄，Server 可以把地址和长度列表交给 UCX，省去拼接。Client 预注册主机池并满足 RNDV 条件后，可直接接收到目标页。<strong>这里省掉的是两端的临时复制，H2D 仍然存在。</strong> 普通跨块写仍需中转，而且原文吞吐测试用的是 1 MiB 页，无法据此单独量化跨块优化的收益。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="63-写入成功后哪些故障还能恢复">6.3 写入成功后，哪些故障还能恢复？</h3><a class="sl-anchor-link" href="#63-写入成功后哪些故障还能恢复"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6.3 写入成功后，哪些故障还能恢复？”</span></a></div>
+<p>原文第 4、5 节中，前台 PUT 只写当前归属节点的内存，SSD 与 WFS 在后台备份。因此，HiCache 收到后端写入成功时，整机退出仍可能丢失这次复用机会。</p>
+<table>
+<thead>
+<tr>
+<th>事件</th>
+<th>恢复路径</th>
+<th>边界条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Server 进程重启</td>
+<td>扫描本机 SSD 文件重建索引</td>
+<td>原目录和有效文件必须保留</td>
+</tr>
+<tr>
+<td>单个 Client 与 A 断连</td>
+<td>局部隔离 A，可请求其他 Server 代读 WFS</td>
+<td>不私自改写到 B，避免其他客户端仍向 A 查询</td>
+</tr>
+<tr>
+<td>A 退出，键改归 B</td>
+<td>B 先查本机内存、SSD，再尝试共享目录</td>
+<td>WFS 备份需已完成、仍有效且有访问权限，否则从缺页处重算</td>
+</tr>
+<tr>
+<td>纯扩容，键从 A 改归 B</td>
+<td>持有旧环的客户端在 B 明确未命中后可回读 A</td>
+<td>旧环最长保留 10 分钟，B 超时不回读，回读也不会自动回填 B</td>
+</tr>
+</tbody>
+</table>
+<p>这也解释了原文恢复实验的边界。作者先确认 704 个对象全部备份，再保留四台机器、重启服务并改变映射，其中 557 个对象更换归属，最终全部通过校验。实验验证了<strong>已备份对象能跨归属恢复</strong>。若要估算线上缩容的损失，还需在备份队列积压时测量退出瞬间未完成的对象，以及它们在前缀中的位置。</p>
+<p>淘汰策略也影响故障后的可用前缀。UltraCache 将新对象放入冷队列，重复读取后升入热队列，随淘汰压力衰减历史计数。内存命中还可以通过 Touch 更新已有冷备的使用记录，单纯探测不会刷新文件时间。对比第 3 节，HiCache 的选择性直写决定哪些节点值得复制，后端冷热队列决定哪些对象值得保留。两者都偏向热点，但后端按对象独立淘汰，仍可能出现 P3 缺失、P4 留存的情况。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="64-如何解读文章中的性能数字">6.4 如何解读文章中的性能数字</h3><a class="sl-anchor-link" href="#64-如何解读文章中的性能数字"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “6.4 如何解读文章中的性能数字”</span></a></div>
+<p><a href="https://mp.weixin.qq.com/s/T0dWhlu5zu6evvYvW2aw5A">原文第 3、6 节</a> 分别测量了接口、请求和线上流量。三组数字的分母不同。</p>
+<table>
+<thead>
+<tr>
+<th>实验</th>
+<th>原文结果</th>
+<th>如何理解</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8 进程，每进程 8 线程，每批 256 个 1 MiB 页</td>
+<td>聚合读 122.89 GiB/s，写 157.78 GiB/s</td>
+<td>统计接口成功处理的字节，不能直接换算成跨网流量或落盘速度</td>
+</tr>
+<tr>
+<td>GLM-5.3，TP8、PP4、FP8 KV，32K 输入，单并发</td>
+<td>内存组复用 16K、31K 时，TTFT 中位数分别加速 1.34 倍、8.58 倍</td>
+<td>基线为无缓存复用，预写与预热已完成。无法由此分离相对仅开 L1/L2 的增益</td>
+</tr>
+<tr>
+<td>同模型，32K 输入，目标复用 31K，并发 4</td>
+<td>吞吐从 0.215 升至 0.956 请求/秒，端到端时延中位数从 19.471 秒降至 4.096 秒</td>
+<td>4.45 倍对应请求吞吐，不能作为单请求 TTFT 加速比</td>
+</tr>
+</tbody>
+</table>
+<p><strong>为什么 122.89 GiB/s 的读吞吐仍会出现百毫秒批时延？</strong> 按满批计算，单批 0.25 GiB 除以聚合带宽只有约 2.03 ms，这是全机平均完成一批的时间间隔。若 64 个线程各保持一批在途，根据 Little 定律，平均批时延约为 <code dir="auto">64 × 0.25 / 122.89 ≈ 130.2 ms</code>，与原文的 129.78 ms 接近。批读 P99 达 249.25 ms，批写 P99 达 1.18 秒。配置预取等待预算时，应测实际请求批量下的读延迟分布。评估写入则要观察队列积压和主机页占用。</p>
+<p><strong>WFS 带来了多少额外命中？</strong> 原文第二组线上服务在两个各 5 小时的窗口内，整体 token 命中率从 72.48% 升至 96.52%。按来源拆开：</p>
+<table>
+<thead>
+<tr>
+<th>来源</th>
+<th style="text-align: right">未启用 WFS</th>
+<th style="text-align: right">启用 WFS</th>
+<th style="text-align: right">变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>引擎本地缓存（按差值计算）</td>
+<td style="text-align: right">30.84%</td>
+<td style="text-align: right">52.30%</td>
+<td style="text-align: right">+21.46 个百分点</td>
+</tr>
+<tr>
+<td>UltraCache 全部介质</td>
+<td style="text-align: right">41.64%</td>
+<td style="text-align: right">44.22%</td>
+<td style="text-align: right">+2.58 个百分点</td>
+</tr>
+<tr>
+<td>合计</td>
+<td style="text-align: right">72.48%</td>
+<td style="text-align: right">96.52%</td>
+<td style="text-align: right">+24.04 个百分点</td>
+</tr>
+</tbody>
+</table>
+<p>未启用时正逢节点频繁更替，两个窗口的本地缓存热度不同。24.04 个百分点不能全部归因于 WFS，2.58 个百分点也包含内存和 SSD 的变化。要隔离冷备收益，可以固定请求回放与节点退出时间，分别开关 WFS，记录首次切换后从 WFS 成功恢复的连续 token、后续本地复用量以及 TTFT P99。这样能区分冷备直接救回的前缀和恢复后逐渐变热的本地缓存。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="7-从-ultracache-到-mflashkv当-ssd-进入-decode-关键路径">7. 从 UltraCache 到 MFlashKV：当 SSD 进入 Decode 关键路径</h2><a class="sl-anchor-link" href="#7-从-ultracache-到-mflashkv当-ssd-进入-decode-关键路径"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7. 从 UltraCache 到 MFlashKV：当 SSD 进入 Decode 关键路径”</span></a></div>
+<p>前面讨论的是请求到达后，能跳过多少前缀计算。<a href="https://arxiv.org/abs/2612.09588">MFlashKV 论文</a> 追问了另一个问题：长上下文的 KV 放不进显存时，生成每个新 token 所需的历史块，能否在对应的 Attention 层执行前从 SSD 取回？</p>
+<table>
+<thead>
+<tr>
+<th>比较维度</th>
+<th>HiCache + UltraCache（第 6 节）</th>
+<th>MFlashKV 论文方案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>复用单位</td>
+<td>从开头连续匹配的前缀页</td>
+<td>当前层稀疏注意力选中的历史块，可以不相邻</td>
+</tr>
+<tr>
+<td>何时知道读什么</td>
+<td>请求入队后，根据输入 token 查询</td>
+<td>Decode 过程中，模型提前两层确定选择结果</td>
+</tr>
+<tr>
+<td>读路径</td>
+<td>Server → 引擎 Host 页 → GPU</td>
+<td>本地或远端 NVMe → GPU，省去主机 DRAM 缓存层</td>
+</tr>
+<tr>
+<td>隐藏延迟的机会</td>
+<td>请求排队、组批及逐层加载</td>
+<td>当前 token 内，选块与取数各有一段计算窗口</td>
+</tr>
+<tr>
+<td>缺失的后果</td>
+<td>从首个缺页处重算后缀</td>
+<td>已选块未就绪会阻塞消费层，不能擅自删掉该块</td>
+</tr>
+<tr>
+<td>主要观测量</td>
+<td>连续复用长度、TTFT、请求吞吐</td>
+<td>每层缺块数、等待时间、每输出 token 耗时（TPOT）</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="71-为什么提前两层选块">7.1 为什么提前两层选块</h3><a class="sl-anchor-link" href="#71-为什么提前两层选块"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7.1 为什么提前两层选块”</span></a></div>
+<p>回到 P1 至 P4 的例子。前缀恢复缺少 P3 时，P4 无法延长连续前缀。若解码时历史 KV 已经生成，某层只选中 P1 和 P4，那么该层只需拿到这两块。此处 P1 至 P4 仅用来表示逻辑位置，两套系统的物理页大小可以不同。</p>
+<p>论文将选择时机纳入模型训练。提前得到的选择结果就是目标层实际使用的集合，因此无需等目标层再选一次并补读预测错误的块。下面以目标层 L 为例，展示依赖关系，具体耗时取决于模型和设备。</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">计算进度       第 L−2 层             第 L−1 层              第 L 层</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">选择路径       利用显存中的压缩索引选块</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">缓存路径                            查 HBM，合并缺块</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">存储路径                            提交 NVMe 读取 ──────► 确认完成</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">消费路径                                                   稀疏 Attention</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="复制到剪贴板" data-copied="复制成功！" data-code="计算进度       第 L−2 层             第 L−1 层              第 L 层选择路径       利用显存中的压缩索引选块缓存路径                            查 HBM，合并缺块存储路径                            提交 NVMe 读取 ──────► 确认完成消费路径                                                   稀疏 Attention"><div></div></button></div></figure></div>
+<p>这解释了为什么仅把 SSD 换成更快的设备仍可能收益有限。如果直到目标层才确定读取集合，读取就很难与此前计算重叠。另一方面，提前选块也要求模型支持这种依赖关系，给普通全注意力模型挂一个存储插件无法获得同样的执行时序。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="72-用每层的时间预算评估-ssd">7.2 用每层的时间预算评估 SSD</h3><a class="sl-anchor-link" href="#72-用每层的时间预算评估-ssd"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7.2 用每层的时间预算评估 SSD”</span></a></div>
+<p>论文把压缩后的选择索引保留在 HBM，按 4 KiB 对齐 KV 块，使一次缺块对应一次块读取。每张 GPU 上的请求和层共享一个严格按最近使用顺序淘汰的池，Prefill 阶段的选择结果用于预热。GPU 将剩余缺块批量提交到本地或远端 SSD，减少逐次 I/O 对两端 CPU 的依赖。</p>
+<p>假设某次取数窗口为 200 微秒，合并去重后仍缺 256 块。这是容量规划算例，未引用论文实测值。</p>
+<ul>
+<li>读量为 256 × 4 KiB = 1 MiB。</li>
+<li>要在窗口内完成，平均至少需要约 4.88 GiB/s 和 128 万次 4 KiB 读取/秒。</li>
+<li>即使总带宽足够，若最后一个必需块在第 260 微秒才就绪，消费层仍需额外等待 60 微秒。</li>
+</ul>
+<p>所以第 6 节的 122.89 GiB/s 无法直接代入这里。那个实验测的是多进程、大批量、1 MiB 页的聚合吞吐。这里应记录每个窗口从提交到最后一个必需块就绪的时间，并统计超出预算的比例。共享池还可能让不同请求的工作集相互挤占，压测时应同时改变并发度和上下文长度。</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="73-对照-sglang-源码先接入-io再讨论模型改造">7.3 对照 SGLang 源码：先接入 I/O，再讨论模型改造</h3><a class="sl-anchor-link" href="#73-对照-sglang-源码先接入-io再讨论模型改造"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “7.3 对照 SGLang 源码：先接入 I/O，再讨论模型改造”</span></a></div>
+<p><a href="https://github.com/sgl-project/sglang/issues/55922">SGLang RFC #55922</a> 提议先用 MFlashKV 的设备 I/O 接口恢复前缀。本文所用源码快照未发现 MFlashKV 专用实现。下面按 <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/mem_cache/unified_cache/unified_cache_linker.py#L350-L413">UnifiedCacheLinker 接口</a> 推演适配方式，属于设计分析。</p>
+<p>普通 HiCache 的 <a href="https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/python/sglang/srt/managers/cache_controller.py#L1422-L1437">批量读取</a> 传入的是 <code dir="auto">host_indices</code>，数据到达后还需 H2D。External Linker 的 <code dir="auto">load</code> 接收包含设备目标位置的传输描述，更适合将 NVMe 数据读入引擎已分配的显存。SGLang 继续负责前缀匹配、调度和槽位分配。</p>
+<table>
+<thead>
+<tr>
+<th>接口</th>
+<th>适配器要保证什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">offload</code></td>
+<td>用页键和布局标识定位一组 SSD 块，全部写成功后再发布映射，避免读到半页</td>
+</tr>
+<tr>
+<td><code dir="auto">lookup</code></td>
+<td>从块映射恢复合法的前缀终点，不能把单个成功块计作整页命中</td>
+</tr>
+<tr>
+<td><code dir="auto">load</code> / <code dir="auto">start_layer_wise_loading</code></td>
+<td>先排队，再批量提交读取。检查目标显存注册和布局，单独统计中转或重排开销</td>
+</tr>
+<tr>
+<td><code dir="auto">finish_layer_wise_loading</code></td>
+<td>确认设备写入已停止并返回成功状态。失败时也必须等在途写结束才能复用槽位</td>
+</tr>
+</tbody>
+</table>
+<p>以第 4 节的单 rank 布局为例，64 token 的完整跨层页占 8 MiB。若按原布局完整存储，需映射到 2,048 个 4 KiB 块。这里的块数不等于提交次数，也不能套用论文中一个稀疏块只读一次的成本。一个关键测试是在整页中注入单块读取失败，确认请求回退重算、迟到的写入不会污染下一请求，并将生成结果与无缓存基线对照。</p>
+<p><strong>两种收益要分开验证。</strong> 若目标是减少跨请求重复计算，可固定模型和复用长度，对比经 Host 回载与设备直读的 TTFT、CPU 占用和 H2D 字节数。若目标是扩大长上下文 Decode 容量，则需要支持提前选择的模型，同时比较生成质量、TPOT 尾延迟和满足延迟目标时的吞吐。前一个实验成功，只能证明前缀恢复路径可行。</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="参考资料">参考资料</h2><a class="sl-anchor-link" href="#参考资料"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “参考资料”</span></a></div>
+<ul>
+<li>
+<p><a href="https://arxiv.org/abs/2612.09588">MFlashKV 论文：稀疏注意力模型与存储协同设计</a></p>
+</li>
+<li>
+<p><a href="https://github.com/sgl-project/sglang/issues/55922">SGLang RFC #55922：通过 Unified Cache Linker 接入 MFlashKV</a></p>
+</li>
+<li>
+<p><a href="https://github.com/sgl-project/sglang/issues/55925">SGLang Issue #55925：SSD 缓存适配与失败处理</a></p>
+</li>
+<li>
+<p><a href="https://docs.sglang.io/docs/advanced_features/hicache_design">SGLang 官方 HiCache 架构与优化</a></p>
+</li>
+<li>
+<p><a href="https://github.com/sgl-project/sglang/tree/699b344fc796b024ac3a96d2e6a167d23645d96d">本文对应的 SGLang 源码快照</a>。第 4 节时延为算例，未运行硬件基准测试。</p>
+</li>
+<li>
+<p>刘金明，<a href="https://mp.weixin.qq.com/s/T0dWhlu5zu6evvYvW2aw5A">《UltraCache：高性能 KV Cache 架构实践》</a>，腾讯技术工程，2026-12-29。第 6 节引用原文实测结果，本文未独立复测。</p>
+</li>
+</ul>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/llm-inference/sglang/radix/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>上一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Radix Cache 与 Mamba</span></span></a><a href="/llm-inference/sglang/pcp/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>下一页<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>PCP 与共享前缀</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
